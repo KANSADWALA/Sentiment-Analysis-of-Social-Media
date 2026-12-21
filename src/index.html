@@ -19,351 +19,236 @@
         </header>
         
         <div class="tab-container">
-            <div class="tab-header">
-                <div class="tab active" data-tab="collection">
-                    <i class="fas fa-cloud-download-alt"></i> Data Collection
-                </div>
-                <div class="tab" data-tab="analysis">
-                    <i class="fas fa-chart-line"></i> Analysis
-                </div>
-                <div class="tab" data-tab="visualization">
-                    <i class="fas fa-chart-pie"></i> Visualization
-                </div>
-                <div class="tab" data-tab="dashboard">
-                    <i class="fas fa-chart-area"></i> Dashboard
-                </div>
-                <div class="tab" data-tab="connections">
-                    <i class="fas fa-plug"></i> Connections
-                </div>
-                <div class="tab" data-tab="log">
-                    <i class="fas fa-clipboard-list"></i> Log
-                </div>
-            </div>
-            
+            <nav class="tab-header" aria-label="Main">
+                <button type="button" class="tab active" data-tab="add"><span class="step">1</span> Add posts</button>
+                <button type="button" class="tab" data-tab="results"><span class="step">2</span> Results</button>
+                <span class="tab-space"></span>
+                <button type="button" class="tab" data-tab="settings"><i class="fas fa-cog"></i> Settings</button>
+                <button type="button" class="tab" data-tab="log"><i class="fas fa-clipboard-list"></i> Activity log</button>
+            </nav>
+
             <div class="tab-content">
-                <!-- Data Collection Tab -->
-                <div class="tab-pane active" id="collection">
-                    <div class="panel-container">
-                        <!-- Twitter API Settings -->
-                        <div class="panel">
-                            <h2><i class="fab fa-twitter"></i> Twitter API Settings</h2>
-                            <div class="form-group">
-                                <label for="twitter-bearer-token">
-                                    Bearer Token
-                                    <span class="help-icon" data-tooltip="Twitter Bearer Token from your developer account">?</span>
-                                </label>
-                                <input type="password" id="twitter-bearer-token" placeholder="Enter bearer token">
-                            </div>
-                            <button class="btn btn-primary" id="btn-twitter-connect">
-                                <i class="fas fa-plug"></i> Connect to Twitter API
-                            </button>
-                        </div>
-                        
-                        <!-- Instagram API Settings -->
-                        <div class="panel">
-                            <h2><i class="fab fa-instagram"></i> Instagram API Settings</h2>
-                            <div class="form-group">
-                                <label for="instagram-session-id">
-                                    Session ID
-                                    <span class="help-icon" data-tooltip="Instagram session ID cookie value">?</span>
-                                </label>
-                                <input type="password" id="instagram-session-id" placeholder="Enter session ID">
-                            </div>
-                            <div class="form-group">
-                                <label for="instagram-ds-user-id">
-                                    DS User ID
-                                    <span class="help-icon" data-tooltip="Instagram ds_user_id cookie value">?</span>
-                                </label>
-                                <input type="password" id="instagram-ds-user-id" placeholder="Enter DS User ID">
-                            </div>
-                            <div class="form-group">
-                                <label for="instagram-csrf-token">
-                                    CSRF Token
-                                    <span class="help-icon" data-tooltip="Instagram csrftoken cookie value">?</span>
-                                </label>
-                                <input type="password" id="instagram-csrf-token" placeholder="Enter CSRF token">
-                            </div>
-                            <button class="btn btn-primary" id="btn-instagram-connect">
-                                <i class="fas fa-plug"></i> Connect to Instagram API
-                            </button>
-                        </div>
-                        
-                        <!-- Twitter Data Collection -->
-                        <div class="panel">
-                            <h2><i class="fab fa-twitter"></i> Twitter Data Collection</h2>
-                            <div class="form-group">
-                                <label for="twitter-search-type">Search By</label>
-                                <select id="twitter-search-type">
-                                    <option value="hashtag">Hashtag</option>
-                                    <option value="username">Username</option>
-                                    <!-- <option value="keyword">Keyword</option> -->
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label for="twitter-search-term">
-                                    Search Term
-                                    <span class="help-icon" data-tooltip="Enter hashtag without the # symbol, or username without the @ symbol">?</span>
-                                </label>
-                                <input type="text" id="twitter-search-term" placeholder="Enter search term">
-                            </div>
-                            <div class="form-group">
-                                <label for="twitter-max-tweets">
-                                    Maximum Tweets
-                                    <span class="help-icon" data-tooltip="Maximum number of tweets to fetch (higher values may take longer)">?</span>
-                                </label>
-                                <input type="number" id="twitter-max-tweets" value="100" min="10" max="1000">
-                            </div>
-                            <button class="btn btn-primary" id="btn-twitter-fetch">
-                                <i class="fas fa-search"></i> Fetch Twitter Data
-                            </button>
-                        </div>
-                        
-                        <!-- Instagram Data Collection -->
-                        <div class="panel">
-                            <h2><i class="fab fa-instagram"></i> Instagram Data Collection</h2>
-                            <div class="form-group">
-                                <label for="instagram-search-type">Search By</label>
-                                <select id="instagram-search-type">
-                                    <option value="hashtag">Hashtag</option>
-                                    <option value="post">Post URL</option>
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label for="instagram-search-term">
-                                    Search Term
-                                    <span class="help-icon" data-tooltip="Enter hashtag without the # symbol, or full post URL">?</span>
-                                </label>
-                                <input type="text" id="instagram-search-term" placeholder="Enter search term">
-                            </div>
-                            <div class="form-group">
-                                <label for="instagram-max-posts">
-                                    Maximum Posts
-                                    <span class="help-icon" data-tooltip="Maximum number of posts to fetch (higher values may take longer)">?</span>
-                                </label>
-                                <input type="number" id="instagram-max-posts" value="50" min="10" max="500">
-                            </div>
-                            <button class="btn btn-primary" id="btn-instagram-fetch">
-                                <i class="fas fa-search"></i> Fetch Instagram Data
-                            </button>
-                        </div>
-                        
-                        <!-- Data Actions -->
-                        <div class="panel">
-                            <h2><i class="fas fa-database"></i> Data Actions</h2>
-                            <div class="data-actions">
-                                <button class="btn btn-secondary" id="btn-export-raw-data">
-                                    <i class="fas fa-file-export"></i> Export Raw Data
-                                </button>
-                                <button class="btn btn-secondary" id="btn-import-data">
-                                    <i class="fas fa-file-import"></i> Import Data
-                                </button>
-                                <button class="btn btn-secondary" id="btn-open-db-import">
-                                    <i class="fas fa-database"></i> Import from Database
-                                </button>
-                                <button class="btn btn-warning" id="btn-clear-data">
-                                    <i class="fas fa-trash-alt"></i> Clear Data
-                                </button>
-                            </div>
-                            <div class="data-stats">
-                                <div class="stat">
-                                    <i class="fab fa-twitter"></i> Twitter: <span id="twitter-count">0</span> items
-                                </div>
-                                <div class="stat">
-                                    <i class="fab fa-instagram"></i> Instagram: <span id="instagram-count">0</span> items
-                                </div>
-                                <div class="stat">
-                                    <i class="fas fa-share-alt"></i> Other platforms: <span id="other-count">0</span> items
-                                </div>
-                                <div class="stat">
-                                    <i class="fas fa-database"></i> Total: <span id="total-count">0</span> items
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Analysis Tab -->
-                <div class="tab-pane" id="analysis">
-                    <div class="panel-container">
-                        <!-- Analysis Settings -->
-                        <div class="panel">
-                            <h2><i class="fas fa-sliders-h"></i> Analysis Settings</h2>
-                            <div class="form-group">
-                                <label for="analysis-method">Sentiment Analysis Method</label>
-                                <select id="analysis-method">
-                                    <!-- <option value="basic">Basic (Rule-based)</option> -->
-                                    <option value="nlp" selected>Natural Language Processing</option>
-                                    <!-- <option value="advanced">Advanced (ML-based)</option> -->
-                                </select>
-                            </div>
-                            <div class="form-group">
-                                <label for="language">Language</label>
-                                <select id="language">
-                                    <option value="en" selected>English</option>
-                                </select>
-                            </div>
-                            <button class="btn btn-primary" id="btn-run-analysis">
-                                <i class="fas fa-play"></i> Run Analysis
-                            </button>
-                        </div>
-
-                        <!-- Progress Container -->
-                        <div id="analysis-progress-container" style="margin-top: 10px; display: none;">
-                            <div id="analysis-progress-text" style="font-size: 14px; margin-bottom: 4px;">Analyzing...</div>
-                            <div style="background: #e0e0e0; border-radius: 8px; overflow: hidden;">
-                            <div id="analysis-progress-bar"
-                                style="height: 8px; width: 0%; background: #007bff; transition: width 0.3s;">
-                            </div>
-                            </div>
-                        </div>
-                       
-                        <!-- Analysis Summary -->
-                        <div class="panel analysis-summary-panel">
-                            <h2><i class="fas fa-chart-line"></i> Analysis Summary</h2>
-                            <div class="analysis-summary-content" id="analysis-summary">
-                                <p class="placeholder-text">No analysis data available. Click "Run Analysis" to generate results.</p>
-                            </div>
-                        </div>
-                        
-                        <!-- Export Options -->
-                        <div class="panel">
-                            <h2><i class="fas fa-file-export"></i> Export Options</h2>
-                            <div class="export-actions">
-                                <button class="btn btn-secondary" id="btn-export-pdf">
-                                    <i class="fas fa-file-pdf"></i> Export as PDF
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-                <!-- Visualization Tab -->
-                <div class="tab-pane" id="visualization">
-                    <div class="panel-container">
-                        <!-- Visualization Controls -->
-                        <div class="panel">
-                            <h2><i class="fas fa-chart-pie"></i> Visualization Controls</h2>
-                            <div class="visualization-actions">
-                                <button class="btn btn-primary" id="btn-refresh-viz">
-                                    <i class="fas fa-sync-alt"></i> Refresh Visualizations
-                                </button>
-                                <button class="btn btn-secondary" id="btn-export-images">
-                                    <i class="fas fa-images"></i> Export All Images
-                                </button>
-                                <button class="btn btn-secondary" id="btn-generate-report">
-                                    <i class="fas fa-file-alt"></i> Generate PDF Report
-                                </button>
-                            </div>
-                        </div>
-                        
-                        <!-- Visualization Tabs -->
-                        <div class="visualization-tabs">
-                            <div class="viz-tab-header">
-                                <div class="viz-tab active" data-viz-tab="sentiment">
-                                    <i class="fas fa-smile"></i> Sentiment Analysis
-                                </div>
-                                <div class="viz-tab" data-viz-tab="hashtags">
-                                    <i class="fas fa-hashtag"></i> Hashtag Analysis
-                                </div>
-                                <div class="viz-tab" data-viz-tab="platforms">
-                                    <i class="fas fa-share-alt"></i> Platform Distribution
-                                </div>
-                            </div>
-                            
-                            <div class="viz-tab-content">
-                                <!-- Sentiment Tab -->
-                                <div class="viz-tab-pane active" id="sentiment-viz">
-                                    <div class="chart-container">
-                                        <canvas id="sentiment-chart"></canvas>
-                                        <p class="placeholder-text">No sentiment data available. Run an analysis first.</p>
-                                    </div>
-                                    <div class="chart-info">
-                                        <h3>Sentiment Distribution</h3>
-                                        <p>This chart shows the distribution of positive, neutral, and negative sentiment across all analyzed content.</p>
-                                    </div>
-                                </div>
-                                
-                                <!-- Hashtags Tab -->
-                                <div class="viz-tab-pane" id="hashtags-viz">
-                                    <div class="chart-container">
-                                        <canvas id="hashtag-chart"></canvas>
-                                        <p class="placeholder-text">No hashtag data available. Run an analysis first.</p>
-                                    </div>
-                                    <div class="chart-info">
-                                        <h3>Top Hashtags</h3>
-                                        <p>This chart shows the most frequently used hashtags and their associated sentiment.</p>
-                                    </div>
-                                </div>
-                                
-                                <!-- Platforms Tab -->
-                                <div class="viz-tab-pane" id="platforms-viz">
-                                    <div class="chart-container">
-                                        <canvas id="platform-chart"></canvas>
-                                        <p class="placeholder-text">No platform data available. Run an analysis first.</p>
-                                    </div>
-                                    <div class="chart-info">
-                                        <h3>Platform Distribution</h3>
-                                        <p>This chart shows how many posts and comments came from each platform.</p>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-                </div>
-                
-
-                <!-- Dashboard Tab -->
-                <div class="tab-pane" id="dashboard">
-                    <p class="placeholder-text" id="dashboard-message">Import or fetch data and run an analysis to see the graphs.</p>
-                    <div id="dashboard-summary"></div>
-                    <div id="dashboard-graphs"></div>
-                    <div class="panel">
-                        <h2><i class="fas fa-chart-area"></i> Power BI Dashboard</h2>
-                        <button class="btn btn-secondary" id="btn-refresh-powerbi">
-                            <i class="fas fa-sync-alt"></i> Refresh
+                <!-- Step 1: Add posts -->
+                <div class="tab-pane active" id="add">
+                    <h2 class="page-title">Where are your posts?</h2>
+                    <div class="sources" id="sources">
+                        <button type="button" class="source active" data-source="file" aria-pressed="true">
+                            <i class="fas fa-file-import"></i><strong>File</strong><span>CSV or JSON from any platform</span>
                         </button>
-                        <button class="btn btn-primary" id="btn-powerbi-setup" hidden>
-                            <i class="fas fa-plug"></i> Set up Power BI
+                        <button type="button" class="source" data-source="database" aria-pressed="false">
+                            <i class="fas fa-database"></i><strong>Database</strong><span>MySQL, PostgreSQL, MongoDB and more</span>
                         </button>
-                        <p class="placeholder-text" id="powerbi-message"></p>
-                        <div id="powerbi-frame"></div>
+                        <button type="button" class="source" data-source="twitter" aria-pressed="false">
+                            <i class="fab fa-twitter"></i><strong>Twitter</strong><span>Search live, needs an API token</span>
+                        </button>
+                        <button type="button" class="source" data-source="instagram" aria-pressed="false">
+                            <i class="fab fa-instagram"></i><strong>Instagram</strong><span>Search live, needs your login cookies</span>
+                        </button>
+                    </div>
+
+                    <div class="add-layout">
+                        <div>
+                            <div class="panel source-pane" id="source-file">
+                                <h2>Import a file</h2>
+                                <p class="connection-note">Choose a CSV or JSON export from Twitter, Instagram, Facebook, YouTube, Reddit or any other platform. The app finds the text by itself and starts the analysis.</p>
+                                <button type="button" class="btn btn-primary" id="btn-import-data"><i class="fas fa-folder-open"></i> Choose a file</button>
+                            </div>
+
+                            <div class="panel source-pane" id="source-database" hidden>
+                                <h2>Import from a database</h2>
+                                <p class="connection-note">Read posts from your own table or collection. Your data is only read, never changed.</p>
+                                <div id="import-db-form"></div>
+                                <div id="import-table-area" hidden>
+                                    <div class="form-group">
+                                        <label for="import-table">Table or collection</label>
+                                        <select id="import-table"></select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="import-column">Column with the text</label>
+                                        <select id="import-column"></select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="import-limit">Maximum posts (newest first when the table has a key)</label>
+                                        <input type="number" id="import-limit" value="5000" min="1" max="100000">
+                                    </div>
+                                    <p class="connection-status" id="import-preview" role="status"></p>
+                                    <button type="button" class="btn btn-primary" id="btn-import-db"><i class="fas fa-file-import"></i> Import posts</button>
+                                </div>
+                            </div>
+
+                            <div class="panel source-pane" id="source-twitter" hidden>
+                                <h2>Connect to Twitter</h2>
+                                <div class="form-group">
+                                    <label for="twitter-bearer-token">
+                                        Bearer Token
+                                        <span class="help-icon" data-tooltip="Twitter Bearer Token from your developer account">?</span>
+                                    </label>
+                                    <input type="password" id="twitter-bearer-token" placeholder="Enter bearer token">
+                                </div>
+                                <button type="button" class="btn btn-primary" id="btn-twitter-connect"><i class="fas fa-plug"></i> Connect</button>
+
+                                <h2 class="next-part">Then search</h2>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label for="twitter-search-type">Search by</label>
+                                        <select id="twitter-search-type">
+                                            <option value="hashtag">Hashtag</option>
+                                            <option value="username">Username</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="twitter-search-term">
+                                            Search for
+                                            <span class="help-icon" data-tooltip="Enter hashtag without the # symbol, or username without the @ symbol">?</span>
+                                        </label>
+                                        <input type="text" id="twitter-search-term" placeholder="For example: football">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="twitter-max-tweets">Maximum tweets</label>
+                                        <input type="number" id="twitter-max-tweets" value="100" min="10" max="1000">
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-primary" id="btn-twitter-fetch"><i class="fas fa-search"></i> Get tweets</button>
+                            </div>
+
+                            <div class="panel source-pane" id="source-instagram" hidden>
+                                <h2>Connect to Instagram</h2>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label for="instagram-session-id">
+                                            Session ID
+                                            <span class="help-icon" data-tooltip="Instagram session ID cookie value">?</span>
+                                        </label>
+                                        <input type="password" id="instagram-session-id" placeholder="Enter session ID">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="instagram-ds-user-id">
+                                            DS User ID
+                                            <span class="help-icon" data-tooltip="Instagram ds_user_id cookie value">?</span>
+                                        </label>
+                                        <input type="password" id="instagram-ds-user-id" placeholder="Enter DS User ID">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="instagram-csrf-token">
+                                            CSRF Token
+                                            <span class="help-icon" data-tooltip="Instagram csrftoken cookie value">?</span>
+                                        </label>
+                                        <input type="password" id="instagram-csrf-token" placeholder="Enter CSRF token">
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-primary" id="btn-instagram-connect"><i class="fas fa-plug"></i> Connect</button>
+
+                                <h2 class="next-part">Then search</h2>
+                                <div class="form-row">
+                                    <div class="form-group">
+                                        <label for="instagram-search-type">Search by</label>
+                                        <select id="instagram-search-type">
+                                            <option value="hashtag">Hashtag</option>
+                                            <option value="post">Post URL</option>
+                                        </select>
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="instagram-search-term">
+                                            Search for
+                                            <span class="help-icon" data-tooltip="Enter hashtag without the # symbol, or full post URL">?</span>
+                                        </label>
+                                        <input type="text" id="instagram-search-term" placeholder="For example: travel">
+                                    </div>
+                                    <div class="form-group">
+                                        <label for="instagram-max-posts">Maximum posts</label>
+                                        <input type="number" id="instagram-max-posts" value="50" min="10" max="500">
+                                    </div>
+                                </div>
+                                <button type="button" class="btn btn-primary" id="btn-instagram-fetch"><i class="fas fa-search"></i> Get posts</button>
+                            </div>
+                        </div>
+
+                        <div class="panel your-posts">
+                            <h2>Your posts</h2>
+                            <p class="post-total"><strong id="total-count">0</strong> in the app</p>
+                            <dl>
+                                <dt>Twitter</dt><dd id="twitter-count">0</dd>
+                                <dt>Instagram</dt><dd id="instagram-count">0</dd>
+                                <dt>Other platforms</dt><dd id="other-count">0</dd>
+                            </dl>
+                            <button type="button" class="btn btn-primary" id="btn-run-analysis" disabled><i class="fas fa-play"></i> Analyse posts</button>
+                            <button type="button" class="btn btn-quiet" id="btn-export-raw-data" disabled><i class="fas fa-file-export"></i> Save posts to a file</button>
+                            <button type="button" class="btn btn-quiet danger" id="btn-clear-data" disabled><i class="fas fa-trash-alt"></i> Remove all posts</button>
+                        </div>
                     </div>
                 </div>
 
-                <!-- Connections Tab -->
-                <div class="tab-pane" id="connections">
+                <!-- Step 2: Results -->
+                <div class="tab-pane" id="results">
+                    <div class="panel" id="analysis-progress-container" hidden>
+                        <div id="analysis-progress-text" role="status">Analysing...</div>
+                        <div class="analysis-progress"><div id="analysis-progress-bar"></div></div>
+                    </div>
+
+                    <div class="panel empty-state" id="results-empty">
+                        <h2>No results yet</h2>
+                        <p>Add some posts first. The analysis starts by itself and the results appear here.</p>
+                        <button type="button" class="btn btn-primary" id="btn-go-add"><i class="fas fa-plus"></i> Add posts</button>
+                    </div>
+
+                    <div id="results-content" hidden>
+                        <div id="dashboard-summary"></div>
+                        <div class="results-bar">
+                            <div class="views" id="views">
+                                <button type="button" class="view active" data-view="summary" aria-pressed="true">Summary</button>
+                                <button type="button" class="view" data-view="graphs" aria-pressed="false">Graphs</button>
+                                <button type="button" class="view" data-view="powerbi" aria-pressed="false">Power BI</button>
+                            </div>
+                            <div class="results-actions">
+                                <button type="button" class="btn btn-quiet" id="btn-generate-report"><i class="fas fa-file-pdf"></i> Save as PDF</button>
+                                <button type="button" class="btn btn-quiet" id="btn-export-images"><i class="fas fa-images"></i> Save graphs as images</button>
+                                <button type="button" class="btn btn-quiet" id="btn-save-results"><i class="fas fa-database"></i> Save to database</button>
+                            </div>
+                        </div>
+                        <p class="connection-status" id="save-status" role="status"></p>
+
+                        <div class="view-pane" id="view-summary">
+                            <div id="analysis-summary"></div>
+                        </div>
+
+                        <div class="view-pane graphs" id="view-graphs" hidden>
+                            <div class="dashboard-graph" id="sentiment-viz">
+                                <canvas id="sentiment-chart" role="img" aria-label="Sentiment distribution"></canvas>
+                                <p class="placeholder-text">No sentiment data available.</p>
+                            </div>
+                            <div class="dashboard-graph" id="platforms-viz">
+                                <canvas id="platform-chart" role="img" aria-label="Posts per platform"></canvas>
+                                <p class="placeholder-text">No platform data available.</p>
+                            </div>
+                            <div class="dashboard-graph" id="hashtags-viz">
+                                <canvas id="hashtag-chart" role="img" aria-label="Top hashtags"></canvas>
+                                <p class="placeholder-text">These posts have no hashtags.</p>
+                            </div>
+                            <div id="dashboard-graphs"></div>
+                        </div>
+
+                        <div class="view-pane panel" id="view-powerbi" hidden>
+                            <button type="button" class="btn btn-secondary" id="btn-refresh-powerbi"><i class="fas fa-sync-alt"></i> Refresh</button>
+                            <button type="button" class="btn btn-primary" id="btn-powerbi-setup" hidden><i class="fas fa-cog"></i> Set up Power BI</button>
+                            <p class="placeholder-text" id="powerbi-message"></p>
+                            <div id="powerbi-frame"></div>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Settings -->
+                <div class="tab-pane" id="settings">
+                    <h2 class="page-title">Settings</h2>
+                    <p class="connection-note">You only need these if you want to keep your results in a database or show a Power BI report. <i class="fas fa-lock"></i> Passwords and IDs that you enter here are encrypted and saved only on this computer.</p>
                     <div class="panel-container">
                         <div class="panel">
-                            <h2><i class="fas fa-database"></i> Save results to a database</h2>
-                            <p class="connection-note">Every analysis is saved here. The app makes one table, <code>sentiment_analysis</code>, and does not touch your other tables.</p>
+                            <h2>Save results to a database</h2>
+                            <p class="connection-note">Every analysis is then saved by itself. The app makes one table, <code>sentiment_analysis</code>, and does not touch your other tables.</p>
                             <div id="results-db-form"></div>
-                            <button type="button" class="btn btn-secondary" id="btn-save-results"><i class="fas fa-save"></i> Save current results</button>
-                            <p class="connection-status" id="save-status" role="status"></p>
                         </div>
                         <div class="panel">
-                            <h2><i class="fas fa-file-import"></i> Import posts from a database</h2>
-                            <p class="connection-note">Read posts from your own table or collection. Your data is only read, never changed.</p>
-                            <div id="import-db-form"></div>
-                            <div id="import-table-area" hidden>
-                                <div class="form-group">
-                                    <label for="import-table">Table or collection</label>
-                                    <select id="import-table"></select>
-                                </div>
-                                <div class="form-group">
-                                    <label for="import-column">Column with the text</label>
-                                    <select id="import-column"></select>
-                                </div>
-                                <div class="form-group">
-                                    <label for="import-limit">Maximum posts (newest first when the table has a key)</label>
-                                    <input type="number" id="import-limit" value="5000" min="1" max="100000">
-                                </div>
-                                <p class="connection-status" id="import-preview" role="status"></p>
-                                <button type="button" class="btn btn-primary" id="btn-import-db"><i class="fas fa-file-import"></i> Import posts</button>
-                            </div>
-                        </div>
-                        <div class="panel">
-                            <h2><i class="fas fa-chart-area"></i> Power BI</h2>
-                            <p class="connection-note">Show your own Power BI report in the Dashboard tab.</p>
+                            <h2>Power BI</h2>
+                            <p class="connection-note">Show your own Power BI report with the results.</p>
                             <div id="powerbi-fields"></div>
                             <div class="connection-buttons">
                                 <button type="button" class="btn btn-primary" id="btn-powerbi-connect"><i class="fas fa-plug"></i> Connect</button>
@@ -372,7 +257,6 @@
                             <p class="connection-status" id="powerbi-status" role="status"></p>
                         </div>
                     </div>
-                    <p class="connection-note"><i class="fas fa-lock"></i> Passwords and IDs that you enter here are encrypted and saved only on this computer.</p>
                 </div>
 
                 <!-- Log Tab -->

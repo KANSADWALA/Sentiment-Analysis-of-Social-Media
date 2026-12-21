@@ -39,10 +39,6 @@ const appState = {
 const tabs = document.querySelectorAll('.tab');
 const tabPanes = document.querySelectorAll('.tab-pane');
 
-// DOM Elements - Visualization Tabs
-const vizTabs = document.querySelectorAll('.viz-tab');
-const vizTabPanes = document.querySelectorAll('.viz-tab-pane');
-
 // DOM Elements - Twitter
 const twitterBearerToken = document.getElementById('twitter-bearer-token');
 const twitterConnectBtn = document.getElementById('btn-twitter-connect');
@@ -80,14 +76,10 @@ const otherCountEl = document.getElementById('other-count');
 const totalCountEl = document.getElementById('total-count');
 
 // DOM Elements - Analysis
-const analysisMethodEl = document.getElementById('analysis-method');
-const languageEl = document.getElementById('language');
 const runAnalysisBtn = document.getElementById('btn-run-analysis');
 const analysisSummaryEl = document.getElementById('analysis-summary');
-const exportPdfBtn = document.getElementById('btn-export-pdf');
 
 // DOM Elements - Visualization
-const refreshVizBtn = document.getElementById('btn-refresh-viz');
 const exportImagesBtn = document.getElementById('btn-export-images');
 const generateReportBtn = document.getElementById('btn-generate-report');
 const sentimentChartEl = document.getElementById('sentiment-chart');
@@ -164,7 +156,6 @@ document.addEventListener('DOMContentLoaded', async () => {
     
     // Initialize UI
     initTabs();
-    initVizTabs();
     initHelpTooltips();
     initModalHandlers();
     
@@ -243,47 +234,57 @@ function updateConnectionStatus(platform, status) {
     }
 }
 
-// Tab Initialization
+/** Buttons of which one is active, each showing its own part of the page. onShow gets the name of that part. */
+function initChoice(buttons, key, paneId, onShow) {
+    buttons.forEach(button => button.addEventListener('click', () => {
+        buttons.forEach(other => {
+            const chosen = other === button;
+            other.classList.toggle('active', chosen);
+            other.setAttribute('aria-pressed', chosen);
+            document.getElementById(paneId(other.dataset[key])).hidden = !chosen;
+        });
+        onShow?.(button.dataset[key]);
+    }));
+}
+
 function initTabs() {
     tabs.forEach(tab => {
         tab.addEventListener('click', () => {
-            const tabId = tab.getAttribute('data-tab');
-            
-            // Deactivate all tabs and panes
-            tabs.forEach(t => t.classList.remove('active'));
-            tabPanes.forEach(p => p.classList.remove('active'));
-            
-            // Activate selected tab and pane
-            tab.classList.add('active');
-            document.getElementById(tabId).classList.add('active');
+            tabs.forEach(t => t.classList.toggle('active', t === tab));
+            tabPanes.forEach(p => p.classList.toggle('active', p.id === tab.dataset.tab));
+            document.querySelector('.tab-content').scrollTop = 0;
         });
     });
-}
-
-// Visualization Tab Initialization
-function initVizTabs() {
-    vizTabs.forEach(tab => {
-        tab.addEventListener('click', () => {
-            const tabId = tab.getAttribute('data-viz-tab') + '-viz';
-            
-            // Deactivate all tabs and panes
-            vizTabs.forEach(t => t.classList.remove('active'));
-            vizTabPanes.forEach(p => p.classList.remove('active'));
-            
-            // Activate selected tab and pane
-            tab.classList.add('active');
-            document.getElementById(tabId).classList.add('active');
-        });
+    initChoice(document.querySelectorAll('.source'), 'source', name => `source-${name}`);
+    initChoice(document.querySelectorAll('.view'), 'view', name => `view-${name}`, name => {
+        if (name === 'powerbi') loadPowerBIDashboard();
+        // A graph drawn while hidden has no size yet
+        if (name === 'graphs') [sentimentChart, platformChart, hashtagChart, ...Object.values(dashboardCharts)].forEach(chart => chart?.resize());
     });
+    document.getElementById('btn-go-add').addEventListener('click', () => openTab('add'));
 }
 
-// Power BI dashboard, loaded when its tab is opened or Refresh is pressed
+/** Open a tab, and inside it a source of posts or a view of the results. */
+function openTab(name, part) {
+    document.querySelector(`[data-tab="${name}"]`).click();
+    if (part) document.querySelector(`[data-source="${part}"], [data-view="${part}"]`).click();
+}
+
+/** The Results tab shows either the results, or how to get them. */
+function showResultsPage() {
+    const hasResults = !!appState.analysisResults?.length;
+    document.getElementById('results-content').hidden = !hasResults;
+    document.getElementById('results-empty').hidden = hasResults || !!appState.analysing;
+    document.getElementById('analysis-progress-container').hidden = !appState.analysing;
+}
+
+// Power BI report, loaded when its view is opened or Refresh is pressed
 async function loadPowerBIDashboard() {
     const frame = document.getElementById('powerbi-frame');
     const message = document.getElementById('powerbi-message');
     try {
         document.getElementById('btn-powerbi-setup').hidden = true;
-        message.textContent = 'Loading dashboard...';
+        message.textContent = 'Loading the report...';
         const { embedToken, embedUrl, reportId } = await postJson('/get-powerbi-token', appState.powerbi ? { config: appState.powerbi } : {});
         const pbi = require('powerbi-client');
         const service = new pbi.service.Service(
@@ -382,15 +383,12 @@ function addEventListeners() {
     
     // Analysis
     safeAddListener(runAnalysisBtn, 'click', runAnalysis);
-    safeAddListener(exportPdfBtn, 'click', exportAsPdf);
     
     // Visualization
-    safeAddListener(refreshVizBtn, 'click', refreshVisualizations);
     safeAddListener(exportImagesBtn, 'click', exportImages);
     safeAddListener(generateReportBtn, 'click', generateReport);
     
     // Power BI
-    safeAddListener(document.querySelector('[data-tab="dashboard"]'), 'click', loadPowerBIDashboard);
     safeAddListener(document.getElementById('btn-refresh-powerbi'), 'click', loadPowerBIDashboard);
     
     // Logs
@@ -727,8 +725,8 @@ function renderAnalysisReport(data) {
         }).join('');
 
     summarySection.innerHTML = `
-        <div class="card-section">
-            <h2 class="section-title">🫠 Sentiment Distribution</h2>
+        <div class="card-section report-only">
+            <h2 class="section-title">Sentiment</h2>
             <div class="summary-stats">
                 <div class="stat">
                     <span class="stat-value">${total}</span>
@@ -749,7 +747,7 @@ function renderAnalysisReport(data) {
             </div>
         </div>
         <div class="card-section">
-            <h2 class="section-title">📱 Platform</h2>
+            <h2 class="section-title">Platforms</h2>
             <div class="distribution-list">
                 ${Object.entries(platformCounts).map(([platform, count]) => `
                     <div class="platform-card">
@@ -759,8 +757,8 @@ function renderAnalysisReport(data) {
             </div>
         </div>
         <div class="card-section">
-            <h2 class="section-title">📈 Trending Hashtags</h2>
-            <div class="tag-list">${topHashtags}</div>
+            <h2 class="section-title">Trending hashtags</h2>
+            <div class="tag-list">${topHashtags || 'These posts have no hashtags.'}</div>
         </div>
     `;
 
@@ -768,7 +766,7 @@ function renderAnalysisReport(data) {
 
     const resultsSection = document.createElement('div');
     resultsSection.className = 'analysis-results';
-    resultsSection.innerHTML = '<h2 class="section-title">🔍 Sample Results</h2>';
+    resultsSection.innerHTML = '<h2 class="section-title">First 5 posts</h2>';
 
     const sampleSize = Math.min(5, data.length);
     const sampleResults = document.createElement('div');
@@ -1159,7 +1157,7 @@ function addPosts(posts) {
     return added;
 }
 
-/** After an import from a file or a database: say what was added, open the Analysis tab and start. */
+/** After an import from a file or a database: say what was added, and start the analysis. */
 function showImported(added, skipped, source, extra = '') {
     updateDataCounts();
     const summary = Object.entries(added).map(([platform, count]) => `${count} ${platform}`).join(', ');
@@ -1168,8 +1166,7 @@ function showImported(added, skipped, source, extra = '') {
     logMessage(`Data imported from ${source}: ${summary}${ignored}.${extra}`, 'info');
     updateStatus('Data imported successfully');
     setProgress(100);
-    document.querySelector('[data-tab="analysis"]').click();
-    setTimeout(runAnalysis, 500);
+    runAnalysis();
     setTimeout(() => setProgress(0), 1000);
 }
 
@@ -1216,7 +1213,7 @@ async function importData(clearBeforeImport = false) {
                 logMessage('Import completed but no data was found in the file.', 'warning');
             } else {
                 // Show a more helpful message about duplicates
-                showToast('No new data imported. Detected duplicate records - try "Clear & Import" instead.', 'warning');
+                showToast('These posts are already in the app', 'warning');
                 logMessage('Import found only duplicate records. Suggest using Clear & Import option.', 'warning');
                 
                 // Add a clear and import button to the UI
@@ -1247,21 +1244,14 @@ function showClearAndImportOption() {
     
     const duplicateHelpDiv = document.createElement('div');
     duplicateHelpDiv.id = 'clear-import-option';
-    duplicateHelpDiv.className = 'mt-4 p-3 bg-yellow-50 border border-yellow-300 rounded-md';
+    duplicateHelpDiv.className = 'notice';
     duplicateHelpDiv.innerHTML = `
-        <h4 class="font-bold text-yellow-800">Duplicate Data Detected</h4>
-        <p class="my-2">This file contains data that has already been imported. Would you like to:</p>
-        <div class="flex space-x-3 mt-3">
-            <button id="clear-import-btn" class="px-3 py-2 bg-yellow-600 text-white rounded hover:bg-yellow-700">
-                Clear & Re-Import Data
-            </button>
-            <button id="dismiss-duplicate-msg" class="px-3 py-2 bg-gray-200 text-gray-700 rounded hover:bg-gray-300">
-                Keep Existing Data
-            </button>
+        <strong>These posts are already in the app.</strong>
+        <p>You can keep them, or remove all posts and import this file again.</p>
+        <div class="connection-buttons">
+            <button type="button" id="dismiss-duplicate-msg" class="btn btn-primary">Keep my posts</button>
+            <button type="button" id="clear-import-btn" class="btn btn-quiet danger">Remove all and import again</button>
         </div>
-        <p class="text-sm mt-2 text-gray-600">
-            "Clear & Re-Import" will remove all existing data and import this file from scratch.
-        </p>
     `;
     
     // Add to the import container
@@ -1284,7 +1274,7 @@ function showClearAndImportOption() {
 
 // Buttons that need analysis results
 function setResultButtons(enabled) {
-    [exportPdfBtn, refreshVizBtn, exportImagesBtn, generateReportBtn].forEach(btn => {
+    [exportImagesBtn, generateReportBtn].forEach(btn => {
         if (btn) btn.disabled = !enabled;
     });
 }
@@ -1312,8 +1302,9 @@ function clearData() {
         
         // Clear analysis summary
         if (analysisSummaryEl) {
-            analysisSummaryEl.innerHTML = '<p>No analysis results available</p>';
+            analysisSummaryEl.innerHTML = '';
         }
+        showResultsPage();
     }
 }
 
@@ -1330,8 +1321,12 @@ async function postJson(route, body) {
     return result;
 }
 
-// ✅ Final working runAnalysis with progress and batch handling
+/** Analyse all posts and show the results. Posts added meanwhile are analysed in another round. */
 async function runAnalysis() {
+    if (appState.analysing) {
+        appState.analyseAgain = true;
+        return;
+    }
     try {
         const combinedData = [
             ...(Array.isArray(appState.twitterData) ? appState.twitterData : []),
@@ -1344,13 +1339,15 @@ async function runAnalysis() {
         return;
       }
   
-      const progressContainer = document.getElementById("analysis-progress-container");
       const progressText = document.getElementById("analysis-progress-text");
       const progressBar = document.getElementById("analysis-progress-bar");
   
-      progressContainer.style.display = "block";
+      appState.analysing = true;
+      runAnalysisBtn.disabled = clearDataBtn.disabled = true;
+      openTab('results', 'summary');
+      showResultsPage();
       progressBar.style.width = "0%";
-      progressText.textContent = `Analyzing 0 of ${combinedData.length}`;
+      progressText.textContent = `Analysing ${combinedData.length} posts...`;
   
     const batchSize = 100;
     const allResults = [];
@@ -1364,7 +1361,7 @@ async function runAnalysis() {
     const completed = Math.min(i + batch.length, combinedData.length);
     const percent = (completed / combinedData.length) * 100;
     progressBar.style.width = `${percent.toFixed(1)}%`;
-    progressText.textContent = `Analyzing... (${completed} / ${combinedData.length})`;
+    progressText.textContent = `Analysing: ${completed} of ${combinedData.length} posts`;
     }
 
   
@@ -1373,6 +1370,7 @@ async function runAnalysis() {
       appState.analysisResults = allResults;
       appState.hashtagAnalysis = hashtagSummary;
   
+      showResultsPage();
       renderAnalysisReport(allResults);
       renderVisualizationGraphs(allResults, hashtagSummary);
   
@@ -1380,19 +1378,23 @@ async function runAnalysis() {
       showToast("Analysis completed successfully", "success");
       setResultButtons(true);
   
-      progressText.textContent = "Analysis complete.";
-      progressBar.style.width = "100%";
-      setTimeout(() => {
-        progressContainer.style.display = "none";
-      }, 3000);
       await saveResults(allResults);
   
     } catch (error) {
       console.error("Analysis error:", error);
       logMessage(`Analysis failed: ${error.message}`, "error");
-      document.getElementById("analysis-progress-container").style.display = "none";
       updateStatus("Analysis failed.");
       showToast("Analysis failed: " + error.message, "error");
+    } finally {
+      if (appState.analysing) {
+        appState.analysing = false;
+        updateDataCounts();
+        showResultsPage();
+      }
+      if (appState.analyseAgain) {
+        appState.analyseAgain = false;
+        runAnalysis();
+      }
     }
   }
 
@@ -1423,11 +1425,12 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
             },
             options: {
                 responsive: true,
+                maintainAspectRatio: false,
                 plugins: {
                     title: {
                         display: true,
                         text: "Sentiment Distribution",
-                        font: { size: 20, weight: 'bold' }
+                        font: { size: 16, weight: 'bold' }
                     },
                     tooltip: {
                         callbacks: {
@@ -1494,7 +1497,7 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
                     title: {
                         display: true,
                         text: 'Top Hashtags Engagement Overview',
-                        font: { size: 20, weight: 'bold' }
+                        font: { size: 16, weight: 'bold' }
                     },
                     tooltip: {
                         mode: 'index',
@@ -1551,13 +1554,14 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
             options: {
                 indexAxis: 'y',
                 responsive: true,
+                maintainAspectRatio: false,
                 layout: { padding: { right: 40 } },
                 scales: {
                     x: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Posts and comments' } },
                     y: { stacked: true, ticks: { autoSkip: false }, title: { display: true, text: 'Platform' } }
                 },
                 plugins: {
-                    title: { display: true, text: "Platform Distribution", font: { size: 20, weight: 'bold' } },
+                    title: { display: true, text: "Platform Distribution", font: { size: 16, weight: 'bold' } },
                     legend: { display: false }
                 }
             }
@@ -1567,12 +1571,11 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
     renderDashboard(sentimentData);
 }
 
-// Summary numbers and graphs on the Dashboard tab
+// Key numbers and graphs on the Results tab
 function renderDashboard(items) {
     Object.values(dashboardCharts).forEach(chart => chart.destroy());
     dashboardCharts = {};
     const hasData = items.length > 0;
-    document.getElementById('dashboard-message').style.display = hasData ? 'none' : 'block';
     document.getElementById('dashboard-summary').innerHTML = !hasData ? '' : dashboard.summary(items)
         .map(([label, value]) => `<div class="stat-tile"><strong>${value}</strong><span>${label}</span></div>`).join('');
     const container = document.getElementById('dashboard-graphs');
@@ -1606,15 +1609,15 @@ function chartImage(chart) {
     return image;
 }
 
-// Save the summary, optionally with the charts, as a PDF
-async function savePdf(fileName, includeCharts) {
+// Save the summary and the graphs as a PDF
+async function generateReport() {
     if (!appState.analysisResults) {
         showToast('No analysis results available', 'error');
         return;
     }
     try {
         updateStatus('Preparing PDF...');
-        const charts = includeCharts ? [sentimentChart, hashtagChart, platformChart, ...Object.values(dashboardCharts)].filter(Boolean) : [];
+        const charts = [sentimentChart, platformChart, hashtagChart, ...Object.values(dashboardCharts)].filter(Boolean);
         const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
             body { font-family: 'Segoe UI', sans-serif; }
             h1 { text-align: center; font-size: 22px; }
@@ -1627,7 +1630,7 @@ async function savePdf(fileName, includeCharts) {
             </body></html>`;
         const savePath = await ipcRenderer.invoke('export-pdf', {
             html,
-            defaultPath: path.join(appState.outputDirectory, fileName)
+            defaultPath: path.join(appState.outputDirectory, 'sentiment_report.pdf')
         });
         if (!savePath) {
             updateStatus('Export cancelled');
@@ -1643,8 +1646,6 @@ async function savePdf(fileName, includeCharts) {
     }
 }
 
-const exportAsPdf = () => savePdf('Analysis_Report.pdf', false);
-const generateReport = () => savePdf('comprehensive_report.pdf', true);
 
 // Display analysis summary function (from your code)
 
@@ -1664,16 +1665,6 @@ function clearVisualizations() {
     if (platformChart) {
         platformChart.destroy();
         platformChart = null;
-    }
-}
-
-// Refresh visualizations
-function refreshVisualizations() {
-    if (appState.analysisResults) {
-        renderVisualizationGraphs(appState.analysisResults, appState.hashtagAnalysis);
-        showToast('Visualizations refreshed', 'info');
-    } else {
-        showToast('No analysis results available', 'error');
     }
 }
 
@@ -1905,7 +1896,7 @@ function showToast(message, type = 'info') {
             <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle'}"></i>
             <span>${escapeHtml(message)}</span>
         </div>
-        <button class="close-toast">&times;</button>
+        <button type="button" class="close-toast" aria-label="Close">&times;</button>
     `;
 
     toastContainer.appendChild(toast);

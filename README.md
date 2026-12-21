@@ -115,13 +115,19 @@ npm start
 `cuda` is the name of the conda environment; any Python 3.10+ environment works. Activate it before `npm start`,
 because the app uses the active Python. An NVIDIA GPU is used when PyTorch supports it.
 
-The **Connections** tab is where you connect your own services. Everything there is optional:
+The app has two steps, and two tabs you only need sometimes:
+
+1. **Add posts**: from a file, a database, Twitter or Instagram. The analysis starts by itself.
+2. **Results**: the summary, the graphs, your Power BI report, and saving as PDF, images or to a database.
+
+**Activity log** shows what the app did. **Settings** connects your own services. Everything there is optional:
 
 - **Save results to a database**: MySQL or MariaDB, PostgreSQL, SQL Server, SQLite or MongoDB. The app makes one table, `sentiment_analysis`, and can create a missing database.
-- **Import posts from a database**: choose a table and, if needed, the column with the text. The data is only read.
 - **Power BI**: the five IDs of your own report (it needs an Azure app with access to the workspace).
 
-Passwords and IDs entered there are encrypted for your Windows account. SQL Server needs Microsoft's ODBC Driver 17 or 18.
+To import posts from a database, choose a table and, if needed, the column with the text. The data is only read.
+
+Passwords and IDs entered in the app are encrypted for your Windows account. SQL Server needs Microsoft's ODBC Driver 17 or 18.
 The values in `.env` also work: with `DB_PASSWORD` set there, the app connects to that MySQL database when it starts.
 
 The first start downloads the sentiment model (about 1.1 GB), so the server takes a few minutes to connect.
@@ -131,8 +137,6 @@ At the first start the app looks for the best graphics card (NVIDIA, AMD or Inte
 Quick backend check: `python tests/test_backend.py`
 Quick database check: `python tests/test_databases.py`
 Quick dashboard check: `node tests/test_dashboard.cjs`
-
-The Dashboard tab shows graphs of the analysed posts.
 
 To build the Windows installer, run `npm run build`; the result is in `dist`. It includes Python, so other PCs
 do not need it installed. The installed app reads `.env` from `Documents\SocialMediaSentimentAnalyzer`.
