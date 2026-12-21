@@ -102,21 +102,24 @@ This application helps users collect social media data, analyze sentiment, proce
 
 ## 🚀 Setup
 
-Requires Python 3.11+, Node.js and, to store results, MySQL.
+Requires Python 3.10+, Node.js and, to store results, MySQL.
 
 ```
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt
+conda activate cuda
+pip install -r requirements.txt
 npm install
 copy .env.example .env
 npm start
 ```
 
+`cuda` is the name of the conda environment; any Python 3.10+ environment works. Activate it before `npm start`,
+because the app uses the active Python. An NVIDIA GPU is used when PyTorch supports it.
+
 Fill in `DB_PASSWORD` in `.env` and create the database once with `CREATE DATABASE sentiment_db;`.
 Without it the app still works, but results are not stored.
 The first start downloads the RoBERTa model (about 500 MB), so the server takes a few minutes to connect.
 
-Quick backend check: `.venv\Scripts\python tests\test_backend.py`
+Quick backend check: `python tests/test_backend.py`
 
 The Dashboard tab needs the Power BI values in `.env` (an Azure app with access to the workspace).
 
