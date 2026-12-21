@@ -120,8 +120,10 @@ Without it the app still works, but results are not stored.
 The first start downloads the RoBERTa model (about 500 MB), so the server takes a few minutes to connect.
 
 Quick backend check: `python tests/test_backend.py`
+Quick dashboard check: `node tests/test_dashboard.cjs`
 
-The Dashboard tab needs the Power BI values in `.env` (an Azure app with access to the workspace).
+The Dashboard tab shows graphs of the analysed posts. Its Power BI report also needs the Power BI values in `.env`
+(an Azure app with access to the workspace).
 
 To build the Windows installer, run `npm run build`; the result is in `dist`. It includes Python, so other PCs
 do not need it installed. The installed app reads `.env` from `Documents\SocialMediaSentimentAnalyzer`.

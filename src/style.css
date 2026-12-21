@@ -445,9 +445,53 @@ input[type="checkbox"] {
     border-radius: var(--border-radius-sm);
 }
 
+/* Dashboard */
+#dashboard-summary {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+    gap: var(--spacing-md);
+}
+
+.stat-tile, .dashboard-graph {
+    background-color: var(--surface-color);
+    border-radius: var(--border-radius-sm);
+    box-shadow: var(--shadow-sm);
+    padding: var(--spacing-md);
+}
+
+.stat-tile strong {
+    display: block;
+    font-size: 26px;
+}
+
+.stat-tile span {
+    color: var(--text-secondary);
+}
+
+#dashboard-graphs {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(420px, 1fr));
+    gap: var(--spacing-md);
+    margin: var(--spacing-md) 0;
+}
+
+.dashboard-graph {
+    position: relative;
+    height: 360px;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--text-secondary);
+}
+
 /* Power BI */
 #powerbi-frame {
     height: 600px;
+}
+
+#powerbi-frame:empty {
+    height: 0;
 }
 
 #powerbi-frame iframe {
