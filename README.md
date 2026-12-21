@@ -38,9 +38,9 @@ This application helps users collect social media data, analyze sentiment, proce
 ## 🌟 Features
 
 <ul>
-  <li><strong>Multi-platform Social Media Data Collection: </strong>Gather posts from X(Twitter), Instagram using APIs and JSON data through Web-Scraping(APIFY).</li>
+  <li><strong>Multi-platform Social Media Data Collection: </strong>Gather posts from X(Twitter), Instagram using APIs, or import a JSON or CSV export from any platform (Facebook, YouTube, Reddit, TikTok, LinkedIn and others). The text, user, date and likes are found by their field names; if no text is found, name that column <code>text</code>.</li>
   <li><strong>Text Processing & Cleaning: </strong>Remove noise, extract hashtags, and normalize social media text.</li>
-  <li><strong>Advanced Sentiment Analysis: </strong>Using RoBERTa transformer models.</li>
+  <li><strong>Advanced Sentiment Analysis: </strong>Using an XLM-RoBERTa transformer model trained on tweets. It was tested in English, Spanish, French, German, Italian, Portuguese, Hindi and Arabic.</li>
   <li><strong>Trend Analysis: </strong>Track hashtag popularity, sentiment distribution, and engagement metrics.</li>
   <li><strong>Dynamic Visualizations: </strong>Sentiment Charts & Hashtag Charts using Chart.js.
       <ul>
@@ -83,7 +83,7 @@ This application helps users collect social media data, analyze sentiment, proce
 
 <li><strong>Instaloader + Instagram Internal API: </strong>For collecting Instagram posts based on hashtags or post URLs.</li>
 
-<li><strong>Hugging Face Transformers: </strong>To use RoBERTa-based sentiment analysis models for text classification.</li>
+<li><strong>Hugging Face Transformers: </strong>To use XLM-RoBERTa-based sentiment analysis models for text classification.</li>
 
 <li><strong>Pandas: </strong>For easy handling of social media data in DataFrames.</li>
 
@@ -117,7 +117,7 @@ because the app uses the active Python. An NVIDIA GPU is used when PyTorch suppo
 
 Fill in `DB_PASSWORD` in `.env` and create the database once with `CREATE DATABASE sentiment_db;`.
 Without it the app still works, but results are not stored.
-The first start downloads the RoBERTa model (about 500 MB), so the server takes a few minutes to connect.
+The first start downloads the sentiment model (about 1.1 GB), so the server takes a few minutes to connect.
 
 Quick backend check: `python tests/test_backend.py`
 Quick dashboard check: `node tests/test_dashboard.cjs`

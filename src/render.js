@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const Chart = require('chart.js/auto');
 const dashboard = require('./dashboard.cjs');
+const { readPosts } = require('./importer.cjs');
 Chart.register(dashboard.valueLabels); // numbers on every graph, in both tabs and in the exports
 
 
@@ -22,6 +23,7 @@ const appState = {
     instagramConnected: false,
     twitterData: [],
     instagramData: [],
+    otherData: [], // every other platform
     analysisResults: null,
     outputDirectory: null,
     logs: [],
@@ -69,6 +71,7 @@ const importDataBtn = document.getElementById('btn-import-data');
 const clearDataBtn = document.getElementById('btn-clear-data');
 const twitterCountEl = document.getElementById('twitter-count');
 const instagramCountEl = document.getElementById('instagram-count');
+const otherCountEl = document.getElementById('other-count');
 const totalCountEl = document.getElementById('total-count');
 
 // DOM Elements - Analysis
@@ -447,10 +450,11 @@ function updateStatus(message) {
     }
 }
 
-// Append only the items whose id is not there yet; returns how many were added
+// Append only the items that are not there yet; returns how many were added
 function addNewItems(key, items) {
-    const seen = new Set(appState[key].map(item => item.id));
-    const fresh = items.filter(item => !seen.has(item.id) && seen.add(item.id));
+    const keyOf = item => `${item.platform}|${item.id}`; // two platforms can use the same id
+    const seen = new Set(appState[key].map(keyOf));
+    const fresh = items.filter(item => !seen.has(keyOf(item)) && seen.add(keyOf(item)));
     appState[key] = [...appState[key], ...fresh];
     return fresh.length;
 }
@@ -460,15 +464,17 @@ function updateDataCounts() {
 
     const twitterCount = appState.twitterData.length;
     const instagramCount = appState.instagramData.length;
-    const totalCount = twitterCount + instagramCount;
+    const otherCount = appState.otherData.length;
+    const totalCount = twitterCount + instagramCount + otherCount;
     
     // Update UI
     if (twitterCountEl) twitterCountEl.textContent = twitterCount;
     if (instagramCountEl) instagramCountEl.textContent = instagramCount;
+    if (otherCountEl) otherCountEl.textContent = otherCount;
     if (totalCountEl) totalCountEl.textContent = totalCount;
     
     // Log counts
-    console.log(`Data counts updated: Twitter (${twitterCount}), Instagram (${instagramCount}), Total (${totalCount})`);
+    console.log(`Data counts updated: Twitter (${twitterCount}), Instagram (${instagramCount}), Other (${otherCount}), Total (${totalCount})`);
     
     // Enable/disable buttons based on data availability
     const hasData = totalCount > 0;
@@ -1090,7 +1096,7 @@ async function fetchInstagramData() {
 // Export raw data to JSON file
 async function exportRawData() {
     try {
-        if (appState.twitterData.length === 0 && appState.instagramData.length === 0) {
+        if (![...appState.twitterData, ...appState.instagramData, ...appState.otherData].length) {
             showToast('No data to export', 'error');
             return;
         }
@@ -1098,11 +1104,11 @@ async function exportRawData() {
         updateStatus('Exporting raw data...');
         setProgress(30);
         
-        const data = {
-            twitter: appState.twitterData,
-            instagram: appState.instagramData,
-            exportDate: new Date().toISOString()
-        };
+        // One list per platform. Imported posts are written as they were in their own file.
+        const data = { twitter: [], instagram: [], exportDate: new Date().toISOString() };
+        for (const post of [...appState.twitterData, ...appState.instagramData, ...appState.otherData]) {
+            (data[post.platform] ||= []).push(post.original || post);
+        }
         
         // Get save path from main process
         const savePath = await ipcRenderer.invoke('open-save-dialog', {
@@ -1135,25 +1141,6 @@ async function exportRawData() {
     }
 }
 
-// Parse a JSON file, or JSON Lines (one object per line)
-function parseImportFile(content) {
-    const text = content.replace(/^\uFEFF/, '').trim();
-    let data;
-    try {
-        data = JSON.parse(text);
-    } catch (error) {
-        const lines = text.split(/\r?\n/).filter(line => line.trim());
-        try {
-            if (lines.length < 2) throw error;
-            data = lines.map(line => JSON.parse(line));
-        } catch {
-            throw new Error(`Invalid JSON format: ${error.message}`);
-        }
-    }
-    if (!data || typeof data !== 'object') throw new Error('Expected a JSON object or list');
-    return data;
-}
-
 async function importData(clearBeforeImport = false) {
     try {
         updateStatus('Importing data...');
@@ -1163,7 +1150,7 @@ async function importData(clearBeforeImport = false) {
         const filePath = await ipcRenderer.invoke('open-file-dialog', {
             title: 'Import Data',
             filters: [
-                { name: 'JSON Files', extensions: ['json'] },
+                { name: 'JSON or CSV Files', extensions: ['json', 'jsonl', 'ndjson', 'csv', 'tsv', 'txt'] },
                 { name: 'All Files', extensions: ['*'] }
             ],
             properties: ['openFile']
@@ -1177,126 +1164,25 @@ async function importData(clearBeforeImport = false) {
         
         // Read file
         const fileContent = await ipcRenderer.invoke('read-file', filePath);
-        const importedData = parseImportFile(fileContent);
+        const { posts, skipped } = readPosts(fileContent, path.basename(filePath));
 
-        let twitterData = [];
-        let instagramData = [];
-        
-        if (Array.isArray(importedData)) {
-            // A flat list, such as an Apify export: decide item by item
-            const isInstagram = item => 'caption' in item || 'ownerUsername' in item || 'shortCode' in item;
-            const items = importedData.filter(item => item && typeof item === 'object');
-            instagramData = items.filter(isInstagram);
-            twitterData = items.filter(item => !isInstagram(item) && (item.tweet_text || item.text || item.full_text));
-        } else {
-            // Original logic for object with twitter/instagram keys
-            twitterData = importedData.twitter || [];
-            instagramData = importedData.instagram || [];
-            
-            // Deep search for twitter/instagram data
-            const findDataArrays = (obj, path = '') => {
-                if (!obj || typeof obj !== 'object') return;
-                
-                // Check if this object has twitter/instagram arrays
-                if (Array.isArray(obj.twitter) && obj.twitter.length > 0 && twitterData.length === 0) {
-                    console.log(`Found Twitter data at path: ${path}.twitter`);
-                    twitterData = obj.twitter;
-                }
-                
-                if (Array.isArray(obj.instagram) && obj.instagram.length > 0 && instagramData.length === 0) {
-                    console.log(`Found Instagram data at path: ${path}.instagram`);
-                    instagramData = obj.instagram;
-                }
-                
-                // If we found what we're looking for, no need to continue
-                if (twitterData.length > 0 && instagramData.length > 0) return;
-                
-                // Recursively search other objects
-                for (const key in obj) {
-                    if (obj[key] && typeof obj[key] === 'object') {
-                        findDataArrays(obj[key], `${path}.${key}`.replace(/^\./, ''));
-                    }
-                }
-                
-                // Also check if any arrays might contain our data items
-                if (Array.isArray(obj) && obj.length > 0 && twitterData.length === 0 && instagramData.length === 0) {
-                    // Sample the first few items to determine what kind of data this might be
-                    const sampleItems = obj.slice(0, Math.min(5, obj.length));
-                    
-                    // Check for common Twitter fields
-                    const hasTwitterFields = sampleItems.some(item => 
-                        item && typeof item === 'object' && 
-                        (item.tweet_id || item.text || item.in_reply_to_status_id || item.tweet_text)
-                    );
-                    
-                    // Check for common Instagram fields
-                    const hasInstagramFields = sampleItems.some(item => 
-                        item && typeof item === 'object' && 
-                        (item.media_type || item.caption || item.permalink || item.shortcode || item.ownerUsername)
-                    );
-                    
-                    if (hasTwitterFields && !hasInstagramFields) {
-                        console.log(`Found what appears to be Twitter data array at path: ${path}`);
-                        twitterData = obj;
-                    } else if (hasInstagramFields && !hasTwitterFields) {
-                        console.log(`Found what appears to be Instagram data array at path: ${path}`);
-                        instagramData = obj;
-                    }
-                }
-            };
-            
-            // Start recursive search from root object
-            findDataArrays(importedData);
-        }
-        
-        // *** KEY CHANGE #2: Check for data before proceeding ***
-        // If no data was found at all, handle this case
-        if ((twitterData.length === 0 && instagramData.length === 0) || 
-            (!Array.isArray(twitterData) && !Array.isArray(instagramData))) {
-            showToast('No Twitter or Instagram data found in import file. Please check your file format.', 'warning');
-            logMessage('Import completed but no data was found in the file.', 'warning');
-            setProgress(0);
-            updateStatus('No data found in import');
-            return;
-        }
-        
         // Clear only now, so that cancelling or picking a bad file loses nothing
         if (clearBeforeImport) {
             appState.twitterData = [];
             appState.instagramData = [];
+            appState.otherData = [];
             logMessage('Cleared existing data before import', 'info');
         }
 
-        // Function to normalize data structure and ensure required fields
-        const normalizeData = (items, dataType) => {
-            return items.map(item => {
-                if (!item) return null;
-                
-                // Create a new object with normalized structure
-                const normalized = { ...item };
-                
-                // Ensure id field exists
-                if (!normalized.id) {
-                    // Built from the content, so importing the same file twice gives the same id
-                    const text = item.tweet_text || item.caption || item.text || item.full_text || '';
-                    normalized.id = item.tweet_id || item.id_str || item.media_id || item.shortCode || item.shortcode ||
-                        `${dataType}_${item.username || item.ownerUsername || ''}_${item.date_time || item.timestamp || item.created_at || ''}_${text.slice(0, 60)}`;
-                }
-                
-                return normalized;
-            }).filter(item => item !== null);
-        };
-
-        // Normalize and deduplicate data
-        const newTwitterCount = Array.isArray(twitterData) ?
-            addNewItems('twitterData', normalizeData(twitterData, 'twitter')) : 0;
-        const newInstagramCount = Array.isArray(instagramData) ?
-            addNewItems('instagramData', normalizeData(instagramData, 'instagram')) : 0;
-        
-        const newDataAdded = newTwitterCount > 0 || newInstagramCount > 0;
+        const added = {};
+        for (const platform of new Set(posts.map(post => post.platform))) {
+            const key = { twitter: 'twitterData', instagram: 'instagramData' }[platform] || 'otherData';
+            const count = addNewItems(key, posts.filter(post => post.platform === platform));
+            if (count) added[platform] = count;
+        }
 
         // Modified behavior for clarity when no new data is found
-        if (!newDataAdded) {
+        if (!Object.keys(added).length) {
             if (clearBeforeImport) {
                 // This should never happen after clearing, but just in case
                 showToast('No data found in import file. Please check your file format.', 'warning');
@@ -1315,8 +1201,10 @@ async function importData(clearBeforeImport = false) {
         }
 
         updateDataCounts();
-        showToast(`Data imported successfully: ${newTwitterCount} Twitter, ${newInstagramCount} Instagram records added`, 'success');
-        logMessage(`Data imported from ${filePath}: ${newTwitterCount} Twitter, ${newInstagramCount} Instagram records added`, 'info');
+        const summary = Object.entries(added).map(([platform, count]) => `${count} ${platform}`).join(', ');
+        const ignored = skipped ? `. ${skipped} without text were left out` : '';
+        showToast(`Imported ${summary} posts${ignored}`, 'success');
+        logMessage(`Data imported from ${filePath}: ${summary}${ignored}`, 'info');
         updateStatus('Data imported successfully');
         setProgress(100);
         
@@ -1337,7 +1225,7 @@ async function importData(clearBeforeImport = false) {
         // Auto-run COMPLETE analysis (replace all the custom logic below)
         setTimeout(async () => {
             updateDataCounts();
-            const total = appState.twitterData.length + appState.instagramData.length;
+            const total = appState.twitterData.length + appState.instagramData.length + appState.otherData.length;
             
             if (total > 0) {
                 console.log('Starting automatic complete analysis after import...');
@@ -1417,6 +1305,7 @@ function clearData() {
     if (confirmClear) {
         appState.twitterData = [];
         appState.instagramData = [];
+        appState.otherData = [];
         appState.analysisResults = null;
         
         updateDataCounts();
@@ -1455,7 +1344,8 @@ async function runAnalysis() {
     try {
         const combinedData = [
             ...(Array.isArray(appState.twitterData) ? appState.twitterData : []),
-            ...(Array.isArray(appState.instagramData) ? appState.instagramData : [])
+            ...(Array.isArray(appState.instagramData) ? appState.instagramData : []),
+            ...appState.otherData
           ];
           
       if (!combinedData.length) {
@@ -1662,42 +1552,26 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
 
     if (platformChart) platformChart.destroy();
     if (Object.keys(platformCounts).length > 0) {
+        const platforms = Object.entries(platformCounts).sort((a, b) => b[1] - a[1]);
+        const percent = count => `${(count / sentimentData.length * 100).toFixed(1)}%`;
+        // Bars, because any number of platforms can be imported
         platformChart = new Chart(platformChartEl, {
-            type: "polarArea",
+            type: "bar",
             data: {
-                labels: Object.keys(platformCounts).map(p => `${p} (${platformCounts[p]})`),
-                datasets: [{
-                    data: Object.values(platformCounts),
-                    backgroundColor: ["#1da1f2", "#c13584", "#6f42c1", "#fd7e14"],
-                    borderColor: "#fff",
-                    borderWidth: 2
-                }]
+                labels: platforms.map(([platform, count]) => `${platform} (${percent(count)})`),
+                datasets: [{ data: platforms.map(([, count]) => count), backgroundColor: "#5c6bc0", maxBarThickness: 40 }]
             },
             options: {
+                indexAxis: 'y',
                 responsive: true,
-                plugins: {
-                    title: {
-                        display: true,
-                        text: "Platform Distribution",
-                        font: { size: 20, weight: 'bold' }
-                    },
-                    tooltip: {
-                        callbacks: {
-                            label: function (context) {
-                                const total = Object.values(platformCounts).reduce((a, b) => a + b, 0);
-                                const percent = ((context.raw / total) * 100).toFixed(1);
-                                return `${context.label}: ${context.raw} (${percent}%)`;
-                            }
-                        }
-                    },
-                    legend: {
-                        position: 'bottom',
-                        labels: { usePointStyle: true }
-                    }
+                layout: { padding: { right: 40 } },
+                scales: {
+                    x: { stacked: true, beginAtZero: true, ticks: { precision: 0 }, title: { display: true, text: 'Posts and comments' } },
+                    y: { stacked: true, ticks: { autoSkip: false }, title: { display: true, text: 'Platform' } }
                 },
-                animation: {
-                    animateRotate: true,
-                    animateScale: true
+                plugins: {
+                    title: { display: true, text: "Platform Distribution", font: { size: 20, weight: 'bold' } },
+                    legend: { display: false }
                 }
             }
         });

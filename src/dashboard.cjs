@@ -195,7 +195,7 @@ const stacked = groups => ({
 function graphs(items) {
     const time = overTime(items);
     const hours = byHour(items);
-    const platforms = largest(countBy(items, i => [i.platform || 'unknown']), 6);
+    const platforms = largest(countBy(items, i => [i.platform || 'unknown']), 12);
     const hashtags = largest(countBy(items, i => (i.hashtags || []).map(h => `#${h}`)), 10);
     const commonWords = largest(countBy(items, words), 15, 2);
     const users = largest(countBy(items, i => i.username ? [i.username] : []), 10, 2);

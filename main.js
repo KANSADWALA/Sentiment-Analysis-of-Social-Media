@@ -140,7 +140,13 @@ ipcMain.handle('open-file-dialog', async (event, options) => {
 // Add missing read-file handler
 ipcMain.handle('read-file', async (event, filePath) => {
   try {
-    return fs.readFileSync(filePath, 'utf8');
+    const bytes = fs.readFileSync(filePath);
+    if (bytes[0] === 0xFF && bytes[1] === 0xFE) return new TextDecoder('utf-16le').decode(bytes);
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes);
+    } catch {
+      return new TextDecoder('windows-1252').decode(bytes); // a CSV file saved by Excel
+    }
   } catch (error) {
     console.error('Error reading file:', error);
     throw error;
