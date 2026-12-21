@@ -17,18 +17,6 @@ Add posts from a file, a database, X (Twitter) or Instagram, and the app shows w
 </li>
 </ul>
 
-<!--<ol>
-<li><a href="https://drive.google.com/file/d/1bd0Dn47DzX5muSoovDZhfCBq1Unc7IUp/view?usp=sharing">Project_Report (Black Book)</a></li>
-
-<li><a href="https://drive.google.com/file/d/11CeS6iAjR17O_SKafywrk13qGHYopw_3/view?usp=sharing">Research_Paper</a></li>
-<ul>
-<Li><strong>Authors:</strong> Shubham Kansadwala, Raj Solanki, Nairutya Taklikar, Romish Yadav, Prof. Swati Uparkar</Li>
-<Li><strong>Publication:</strong> International Journal of Scientific Research & Engineering Development 
-[IJSRED__Volume-8__S.No.422]</Li>
-</ul>
-</ol>-->
-
-
 ## 🏆 Achievement & Certification
 
 <ul>
@@ -108,15 +96,13 @@ Add posts from a file, a database, X (Twitter) or Instagram, and the app shows w
 Requires Python 3.10+ and Node.js. A database is optional.
 
 ```
-conda activate cuda
 pip install -r requirements.txt
 npm install
 copy .env.example .env
 npm start
 ```
 
-`cuda` is the name of the conda environment; any Python 3.10+ environment works. Activate it before `npm start`,
-because the app uses the active Python. An NVIDIA GPU is used when PyTorch supports it.
+If you use a virtual or conda environment, activate it first, because the app uses the active Python. An NVIDIA GPU is used when PyTorch supports it.
 
 The app has two steps, and two tabs you only need sometimes:
 
