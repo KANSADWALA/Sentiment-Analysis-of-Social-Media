@@ -3,6 +3,7 @@ const { ipcRenderer } = require('electron');
 const fs = require('fs');
 const path = require('path');
 const Chart = require('chart.js/auto');
+const dashboard = require('./dashboard.cjs');
 
 
 // Flask server URL
@@ -109,6 +110,7 @@ const toastContainer = document.getElementById('toast-container');
 let sentimentChart = null;
 let hashtagChart = null;
 let platformChart = null;
+let dashboardCharts = {};
 
 // Helper function to create status indicators if they don't exist in the HTML
 function createStatusIndicator(platform) {
@@ -1695,6 +1697,35 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
             }
         });
     }
+
+    renderDashboard(sentimentData);
+}
+
+// Summary numbers and graphs on the Dashboard tab
+function renderDashboard(items) {
+    Object.values(dashboardCharts).forEach(chart => chart.destroy());
+    dashboardCharts = {};
+    const hasData = items.length > 0;
+    document.getElementById('dashboard-message').style.display = hasData ? 'none' : 'block';
+    document.getElementById('dashboard-summary').innerHTML = !hasData ? '' : dashboard.summary(items)
+        .map(([label, value]) => `<div class="stat-tile"><strong>${value}</strong><span>${label}</span></div>`).join('');
+    const container = document.getElementById('dashboard-graphs');
+    container.innerHTML = '';
+    if (!hasData) return;
+    for (const [name, emptyText, config] of dashboard.graphs(items)) {
+        const box = document.createElement('div');
+        box.className = 'dashboard-graph';
+        container.appendChild(box);
+        if (config) {
+            const canvas = document.createElement('canvas');
+            canvas.setAttribute('role', 'img');
+            canvas.setAttribute('aria-label', config.options.plugins.title.text);
+            box.appendChild(canvas);
+            dashboardCharts[name] = new Chart(canvas, config);
+        } else {
+            box.textContent = emptyText;
+        }
+    }
 }
 
 // Chart as PNG. A chart in a closed tab has no size, so draw a copy on its own canvas.
@@ -1717,7 +1748,7 @@ async function savePdf(fileName, includeCharts) {
     }
     try {
         updateStatus('Preparing PDF...');
-        const charts = includeCharts ? [sentimentChart, hashtagChart, platformChart].filter(Boolean) : [];
+        const charts = includeCharts ? [sentimentChart, hashtagChart, platformChart, ...Object.values(dashboardCharts)].filter(Boolean) : [];
         const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
             body { font-family: 'Segoe UI', sans-serif; }
             h1 { text-align: center; font-size: 22px; }
@@ -1753,6 +1784,7 @@ const generateReport = () => savePdf('comprehensive_report.pdf', true);
 
 // Clear visualizations
 function clearVisualizations() {
+    renderDashboard([]);
     if (sentimentChart) {
         sentimentChart.destroy();
         sentimentChart = null;
@@ -1820,6 +1852,10 @@ async function exportImages() {
         if (platformChart) {
             const platformDataUrl = chartImage(platformChart);
             await ipcRenderer.invoke('save-image', path.join(dirPath, 'platform_chart.png'), platformDataUrl);
+        }
+        
+        for (const [name, chart] of Object.entries(dashboardCharts)) {
+            await ipcRenderer.invoke('save-image', path.join(dirPath, `dashboard_${name}.png`), chartImage(chart));
         }
         
         showToast('Chart images exported successfully', 'success');
