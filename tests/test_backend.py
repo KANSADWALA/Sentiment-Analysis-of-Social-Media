@@ -1,0 +1,61 @@
+"""Quick checks without network, model download or MySQL. Run: python tests/test_backend.py"""
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+import torch
+from backend.db_utils import format_mysql_datetime
+from backend.sentiment_analysis import RobertaSentimentAnalyzer
+from backend.text_processor import TextPreprocessor
+from backend.trend_analysis import TrendAnalyzer
+
+
+class FakeInputs(dict):
+    def to(self, device):
+        return self
+
+
+def fake_analyzer():
+    """The real class with a model that calls every text containing 'hate' negative."""
+    analyzer = RobertaSentimentAnalyzer.__new__(RobertaSentimentAnalyzer)
+    analyzer.device = torch.device("cpu")
+    analyzer.labels = ["Negative", "Neutral", "Positive"]
+    analyzer.tokenizer = lambda texts, **kw: FakeInputs(texts=texts)
+    analyzer.model = lambda texts: SimpleNamespace(logits=torch.tensor(
+        [[4.0, 0.0, -2.0] if "hate" in t else [-2.0, 0.0, 4.0] for t in texts]))
+    return analyzer
+
+
+pre = TextPreprocessor()
+assert pre.clean_text("This is not good 😡 @bob https://x.co/a") == "This is not good 😡 @user http"
+
+items = pre.preprocess_social_media_data([
+    # a live tweet, an imported tweet and an Instagram post without a caption
+    {"id": "1", "text": "I hate this #Phone", "created_at": "2025-04-01T00:00:00+00:00", "like_count": 50},
+    {"id": 2, "tweet_text": "I hate the long queue for this #phone", "date_time": "2025-04-03T00:00:00.000Z",
+     "tweet_like_count": 10},
+    {"id": "c", "caption": None, "hashtags": ["#Sun"], "ownerUsername": "amy", "timestamp": 1745393058},
+    {"id": 4, "tweet_text": "love it"},
+])
+assert [i["platform"] for i in items] == ["twitter", "twitter", "instagram", "twitter"]
+assert items[2]["hashtags"] == ["sun"] and items[2]["username"] == "amy"
+assert format_mysql_datetime(items[2]["timestamp"]) == "2025-04-23 07:24:18"
+
+results = fake_analyzer().analyze_social_media_data(items, batch_size=2)
+assert [r["id"] for r in results] == ["1", 2, "c", 4]  # batching keeps the order
+assert [r["sentiment"] for r in results] == ["Negative", "Negative", "Neutral", "Positive"]
+assert results[0]["sentiment_score"] < -0.9 < 0.9 < results[3]["sentiment_score"]
+
+phone = TrendAnalyzer().analyze_hashtags(results)["top_hashtags"][0]
+assert (phone["hashtag"], phone["count"], phone["sentiment_category"]) == ("phone", 2, "Negative")
+assert phone["engagement"]["avg_likes"] == 30
+
+# comments become items of their own, linked to the post by id
+post, comment = pre.preprocess_social_media_data(
+    [{"id": "p", "caption": "new", "comments": [{"id": 5, "text": "hate it"}, {"id": 6, "text": None}]}])
+assert (comment["id"], comment["type"], comment["platform"]) == ("p_comment_5", "comment", "instagram")
+assert fake_analyzer().analyze_social_media_data([post, comment])[1]["sentiment"] == "Negative"
+
+print("All backend checks passed")

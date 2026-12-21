@@ -445,6 +445,15 @@ input[type="checkbox"] {
     border-radius: var(--border-radius-sm);
 }
 
+/* Power BI */
+#powerbi-frame {
+    height: 600px;
+}
+
+#powerbi-frame iframe {
+    border: 0;
+}
+
 /* Log Panel */
 .log-controls {
     grid-column: span 2;
@@ -484,24 +493,24 @@ input[type="checkbox"] {
     padding: var(--spacing-sm);
 }
 
-.log-entry {
+.log-item {
     padding: var(--spacing-xs) 0;
     border-bottom: 1px solid #e9ecef;
 }
 
-.log-entry:last-child {
+.log-item:last-child {
     border-bottom: none;
 }
 
-.log-entry.info {
+.log-item.info {
     color: var(--info-color);
 }
 
-.log-entry.warning {
+.log-item.warning {
     color: var(--warning-color);
 }
 
-.log-entry.error {
+.log-item.error {
     color: var(--error-color);
 }
 
@@ -517,6 +526,10 @@ input[type="checkbox"] {
     color: var(--text-secondary);
 }
 
+.server-status {
+    margin-right: var(--spacing-md);
+}
+
 .status-message {
     flex: 1;
 }
@@ -527,6 +540,10 @@ input[type="checkbox"] {
     background-color: #e0e0e0;
     border-radius: 4px;
     overflow: hidden;
+}
+
+.progress-container.hidden {
+    visibility: hidden;
 }
 
 .progress-bar {

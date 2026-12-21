@@ -2,7 +2,8 @@
 
 import mysql.connector
 from datetime import datetime
-import re
+
+from backend.config import DB_HOST, DB_PORT, DB_USER, DB_PASSWORD, DB_NAME
 
 def format_mysql_datetime(ts: str) -> str:
     """
@@ -59,22 +60,19 @@ def format_mysql_datetime(ts: str) -> str:
         return None
 
 
-def save_analysis_to_mysql(data, host="localhost", user="root", password="Shubham#27root", database="sentiment_db", clear_existing=False):
+def save_analysis_to_mysql(data):
     """
-    Saves sentiment analysis results to MySQL.
-    If clear_existing=True, deletes old rows before inserting.
+    Save analysis results to MySQL. A post that is analysed again updates its row.
+    Returns None on success, or a message saying why nothing was saved.
     """
-    try:
-        conn = mysql.connector.connect(
-            host=host,
-            user=user,
-            password=password,
-            database=database
-        )
-        cursor = conn.cursor()
+    if not DB_PASSWORD:
+        return "Not saved to MySQL: DB_PASSWORD is not set (see .env.example)"
 
-        # Ensure table exists
-        create_table_sql = """
+    conn = None
+    try:
+        conn = mysql.connector.connect(host=DB_HOST, port=DB_PORT, user=DB_USER, password=DB_PASSWORD, database=DB_NAME)
+        cursor = conn.cursor()
+        cursor.execute("""
         CREATE TABLE IF NOT EXISTS sentiment_analysis (
             id INT AUTO_INCREMENT PRIMARY KEY,
             username VARCHAR(255),
@@ -83,57 +81,40 @@ def save_analysis_to_mysql(data, host="localhost", user="root", password="Shubha
             timestamp DATETIME,
             hashtags TEXT,
             text TEXT,
-            platform VARCHAR(50)
-        );
-        """
-        cursor.execute(create_table_sql)
+            platform VARCHAR(50),
+            post_id VARCHAR(191),
+            UNIQUE KEY uq_platform_post (platform, post_id)
+        )
+        """)
+        # Tables made by earlier versions have no post_id. Their rows are kept as they are.
+        cursor.execute("SHOW COLUMNS FROM sentiment_analysis LIKE 'post_id'")
+        if not cursor.fetchall():
+            cursor.execute("ALTER TABLE sentiment_analysis ADD COLUMN post_id VARCHAR(191), "
+                           "ADD UNIQUE KEY uq_platform_post (platform, post_id)")
 
-        # Optional: clear existing data in database
-        if clear_existing:
-            cursor.execute("DELETE FROM sentiment_analysis")
-            print(f"[INFO] Cleared existing data from sentiment_analysis table")
-
-        # Insert new data
-        insert_sql = """
-        INSERT INTO sentiment_analysis (username, sentiment, sentiment_score, timestamp, hashtags, text, platform)
-        VALUES (%s, %s, %s, %s, %s, %s, %s)
-        """
-        
-        successful_inserts = 0
-        failed_inserts = 0
-        
-        for item in data:
-            try:
-                formatted_timestamp = format_mysql_datetime(item.get('timestamp') or item.get('date_time'))
-                
-                cursor.execute(insert_sql, (
-                    item.get('username'),
-                    item.get('sentiment'),
-                    item.get('sentiment_score'),
-                    formatted_timestamp,
-                    ','.join(item.get('hashtags', [])) if item.get('hashtags') else '',
-                    item.get('text') or item.get('tweet_text') or '',
-                    item.get('platform', 'Twitter')
-                ))
-                successful_inserts += 1
-                
-            except Exception as e:
-                print(f"[ERROR] Failed to insert item: {e}")
-                print(f"[ERROR] Problematic item: {item}")
-                failed_inserts += 1
-                continue
-
+        cursor.executemany("""
+        INSERT INTO sentiment_analysis
+            (username, sentiment, sentiment_score, timestamp, hashtags, text, platform, post_id)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+        ON DUPLICATE KEY UPDATE
+            username = VALUES(username), sentiment = VALUES(sentiment),
+            sentiment_score = VALUES(sentiment_score), timestamp = VALUES(timestamp),
+            hashtags = VALUES(hashtags), text = VALUES(text)
+        """, [(
+            item['username'],
+            item['sentiment'],
+            item['sentiment_score'],
+            format_mysql_datetime(item['timestamp']),
+            ','.join(item['hashtags']),
+            item['text'],
+            item['platform'],
+            None if item['id'] is None else str(item['id'])[:191]
+        ) for item in data])
         conn.commit()
-        print(f"[INFO] Successfully inserted {successful_inserts} records, {failed_inserts} failed")
-        
+        return None
     except mysql.connector.Error as e:
-        print(f"[ERROR] MySQL connection error: {e}")
-        
-    except Exception as e:
-        print(f"[ERROR] Unexpected error: {e}")
-        
+        print(f"[ERROR] MySQL error: {e}")
+        return f"Not saved to MySQL: {e}"
     finally:
-        if 'cursor' in locals():
-            cursor.close()
-        if 'conn' in locals():
+        if conn:
             conn.close()
