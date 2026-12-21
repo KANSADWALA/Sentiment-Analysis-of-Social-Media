@@ -5,7 +5,8 @@
     "main": "main.js",
     "scripts": {
         "start": "electron .",
-        "build": "electron-builder"
+        "build": "npm run build:server && electron-builder",
+        "build:server": "python -m venv .build-venv && .build-venv\\Scripts\\python -m pip install -r requirements.txt pyinstaller && .build-venv\\Scripts\\pyinstaller --noconfirm --distpath build-server --workpath build-server\\work --specpath build-server --name flask_server --collect-data kernels --collect-submodules transformers.models.roberta --collect-submodules mysql.connector.plugins --collect-submodules mysql.connector.locales flask_server.py"
     },
     "keywords": [
         "sentiment",
@@ -16,17 +17,32 @@
     "author": "",
     "license": "MIT",
     "devDependencies": {
-        "electron": "^29.4.6",
+        "electron": "^35.2.1",
         "electron-builder": "^24.9.1"
     },
     "dependencies": {
         "chart.js": "^4.4.9",
-        "electron": "^35.2.1",
         "electron-squirrel-startup": "^1.0.1",
         "electron-store": "^10.0.1",
-        "jspdf": "^2.5.1",
-        "natural": "^6.10.4",
-        "xlsx": "^0.18.5"
+        "powerbi-client": "^2.26.0"
     },
-    "type": "module"
+    "type": "module",
+    "build": {
+        "appId": "com.kansadwala.sentimentanalyzer",
+        "productName": "Social Media Sentiment Analyzer",
+        "files": [
+            "main.js",
+            "src/**/*"
+        ],
+        "extraResources": [
+            {
+                "from": "build-server/flask_server",
+                "to": "server"
+            }
+        ],
+        "win": {
+            "target": "nsis",
+            "signAndEditExecutable": false
+        }
+    }
 }

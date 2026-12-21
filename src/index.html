@@ -3,8 +3,8 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <!-- ✅ CSP updated to allow external FontAwesome and Chart.js -->
-    <!-- <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'"> -->
+    <!-- Only our own scripts may run: this page has Node access and shows other people's posts -->
+    <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; font-src https://cdnjs.cloudflare.com; img-src 'self' data:; frame-src https://app.powerbi.com; connect-src http://127.0.0.1:* http://localhost:*">
     <title>Social Media Sentiment Analyzer</title>
      <!-- Font Awesome -->
      <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
@@ -29,9 +29,9 @@
                 <div class="tab" data-tab="visualization">
                     <i class="fas fa-chart-pie"></i> Visualization
                 </div>
-                <!-- <div class="tab" data-tab="dashboard">
+                <div class="tab" data-tab="dashboard">
                     <i class="fas fa-chart-area"></i> Dashboard
-                </div> -->
+                </div>
                 <div class="tab" data-tab="log">
                     <i class="fas fa-clipboard-list"></i> Log
                 </div>
@@ -303,6 +303,18 @@
                 </div>
                 
 
+                <!-- Dashboard Tab -->
+                <div class="tab-pane" id="dashboard">
+                    <div class="panel">
+                        <h2><i class="fas fa-chart-area"></i> Power BI Dashboard</h2>
+                        <button class="btn btn-secondary" id="btn-refresh-powerbi">
+                            <i class="fas fa-sync-alt"></i> Refresh
+                        </button>
+                        <p class="placeholder-text" id="powerbi-message"></p>
+                        <div id="powerbi-frame"></div>
+                    </div>
+                </div>
+
                 <!-- Log Tab -->
                 <div class="tab-pane" id="log">
                     <div class="panel-container">
@@ -372,11 +384,7 @@
     <input type="file" id="file-import" accept=".json" style="display: none;">
     
     <!-- Scripts -->
-    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-
     <script src="./render.js"></script>
-
-    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
 
 </body>
 </html>

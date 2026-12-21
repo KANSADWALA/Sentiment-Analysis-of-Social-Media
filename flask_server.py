@@ -1,28 +1,26 @@
 # Flask_REST_API
 
 import os
+import sys
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # Suppress TensorFlow warnings
 
-from flask import Flask, request, jsonify, send_file
-from flask_cors import CORS
+# Electron reads our output through a pipe, where Windows defaults to cp1252
+# and printing an emoji would crash the server.
+for stream in (sys.stdout, sys.stderr):
+    stream.reconfigure(encoding='utf-8', errors='replace')
+
+from flask import Flask, request, jsonify
 import traceback
 import logging
-from datetime import datetime
-import re
-from threading import Thread
 import requests
 
 from backend.data_collection import TwitterCollector, InstagramCollector
 from backend.text_processor import TextPreprocessor
-from backend.sentiment_analysis import RobertaSentimentAnalyzer, GrokSentimentAnalyzer
+from backend.sentiment_analysis import RobertaSentimentAnalyzer
 from backend.trend_analysis import TrendAnalyzer
 
 # Import database utility function
 from backend.db_utils import save_analysis_to_mysql
-
-# Load environment variables from .env file
-from dotenv import load_dotenv
-load_dotenv()
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, 
@@ -30,8 +28,6 @@ logging.basicConfig(level=logging.INFO,
 logger = logging.getLogger(__name__)
 
 app = Flask(__name__)
-# Configure CORS to accept requests from the Electron app
-CORS(app, resources={r"/*": {"origins": "*"}})
 
 # Initialize core components
 preprocessor = TextPreprocessor()
@@ -62,16 +58,7 @@ def verify_credentials():
             try:
                 logger.info("Testing Twitter bearer token")
                 collector = TwitterCollector(bearer_token)
-                # Just fetch a minimal amount to verify the token works
-                # Note: We're wrapping the actual collection in try/except to avoid rate limiting issues
-                try:
-                    collector.fetch_tweets_by_hashtag('test', 1)
-                except Exception as e:
-                    # If we hit a rate limit or search error, that's ok - the token is still valid
-                    # if the TwitterCollector was created successfully
-                    logger.warning(f"Minor error in test query: {str(e)}")
-                    pass
-                    
+                collector.verify()
                 logger.info("Twitter bearer token validated successfully")
                 return jsonify({'status': 'success', 'message': 'Twitter credentials verified'})
             except Exception as e:
@@ -105,9 +92,8 @@ def verify_credentials():
                     csrf_token=csrf_token
                 )
                 
-                # Just attempt to initialize the collector - actual API calls could hit rate limits
-                # If we don't get an error during initialization, credentials format is valid
-                logger.info("Instagram credentials format validated")
+                collector.verify()
+                logger.info("Instagram credentials validated")
                 return jsonify({'status': 'success', 'message': 'Instagram credentials validated'})
             except Exception as e:
                 logger.error(f"Invalid Instagram credentials: {str(e)}")
@@ -128,14 +114,14 @@ def verify_credentials():
 @app.route('/collect', methods=['POST'])
 def collect_data():
     try:
-        data = request.get_json(force=True)
+        data = request.get_json()
         if not data:
             logger.error("No JSON data received in request")
             return jsonify({'error': 'No data provided'}), 400
         
         source = data.get('source')
         query = data.get('query')
-        max_results = int(data.get('max_results', 50))
+        max_results = max(1, min(int(data.get('max_results', 50)), 1000))
         
         # Validate required parameters
         if not source:
@@ -266,7 +252,7 @@ def collect_data():
 @app.route('/analyze', methods=['POST'])
 def analyze_data():
     try:
-        json_payload = request.get_json(force=True, silent=True)
+        json_payload = request.get_json(silent=True)
 
         if not json_payload or not isinstance(json_payload, dict) or "data" not in json_payload:
             logger.error("[ERROR] Invalid JSON payload received at /analyze")
@@ -278,55 +264,25 @@ def analyze_data():
             logger.error("[ERROR] 'data' field is not a list.")
             return jsonify({"error": "'data' must be a list."}), 400
 
-        logger.info(f"[DEBUG] 🔍 Received {len(raw_data)} items for analysis.")
+        logger.info(f"Received {len(raw_data)} items for analysis.")
 
-        result_container = {}
-
-        def background_analysis():
-            try:
-                processed_data = preprocessor.preprocess_social_media_data(raw_data)
-                sentiment_results = sentiment_analyzer.analyze_social_media_data(processed_data)
-                hashtag_analysis = trend_analyzer.analyze_hashtags(sentiment_results)
-
-                # ✅ Store results in MySQL
-                save_analysis_to_mysql(sentiment_results)
-                # save_analysis_to_mysql(sentiment_results, clear_existing=True)
-
-                result_container['data'] = sentiment_results
-                result_container['hashtag_analysis'] = hashtag_analysis
-            except Exception as e:
-                logger.error(f"Error during background analysis: {str(e)}", exc_info=True)
-                result_container['error'] = str(e)
-
-        thread = Thread(target=background_analysis)
-        thread.start()
-        thread.join()
-
-        if 'error' in result_container:
-            return jsonify({'error': f'Analysis failed: {result_container["error"]}'}), 500
-
-        sentiment_results = result_container['data']
-        hashtag_analysis = result_container['hashtag_analysis']
+        processed_data = preprocessor.preprocess_social_media_data(raw_data)
+        results = sentiment_analyzer.analyze_social_media_data(processed_data)
+        distribution = {
+            label.lower(): sum(1 for x in results if x['sentiment'] == label)
+            for label in ("Positive", "Neutral", "Negative")
+        }
 
         return jsonify({
-            "data": sentiment_results,
+            "data": results,
             "stats": {
-                "total_analyzed": len(sentiment_results),
-                "sentiment_distribution": {
-                    "positive": sum(1 for x in sentiment_results if x['sentiment'] == "Positive"),
-                    "neutral": sum(1 for x in sentiment_results if x['sentiment'] == "Neutral"),
-                    "negative": sum(1 for x in sentiment_results if x['sentiment'] == "Negative"),
-                },
-                "average_sentiment": round(
-                    sum(x['sentiment_score'] for x in sentiment_results) / max(len(sentiment_results), 1), 3
-                ) if sentiment_results else "NaN"
+                "total_analyzed": len(results),
+                "sentiment_distribution": distribution,
+                "average_sentiment": round(sum(x['sentiment_score'] for x in results) / max(len(results), 1), 3)
             },
-            "sentiment_distribution": {
-                "positive": sum(1 for x in sentiment_results if x['sentiment'] == "Positive"),
-                "neutral": sum(1 for x in sentiment_results if x['sentiment'] == "Neutral"),
-                "negative": sum(1 for x in sentiment_results if x['sentiment'] == "Negative"),
-            },
-            "hashtag_analysis": hashtag_analysis
+            "sentiment_distribution": distribution,
+            "hashtag_analysis": trend_analyzer.analyze_hashtags(results, top_n=10),
+            "db_error": save_analysis_to_mysql(results)
         })
 
     except Exception as e:
@@ -343,7 +299,7 @@ def analyze_trends():
             return jsonify({'error': 'No data provided for trend analysis'}), 400
         
         logger.info(f"Analyzing trends for {len(data)} items")
-        trends = trend_analyzer.analyze_hashtags(data)
+        trends = trend_analyzer.analyze_hashtags(data, top_n=10)
         logger.info("Trend analysis completed successfully")
         return jsonify({'status': 'success', 'trends': trends})
     except Exception as e:
@@ -359,60 +315,49 @@ def analyze_trends():
 @app.route('/get-powerbi-token', methods=['POST'])
 def get_powerbi_token():
     try:
-        # Replace with your actual values
-        tenant_id = os.getenv("TENANT_ID")
-        client_id = os.getenv("CLIENT_ID")
-        client_secret = os.getenv("CLIENT_SECRET")
-        workspace_id = os.getenv("WORKSPACE_ID")
-        report_id = os.getenv("REPORT_ID")
+        names = ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET", "WORKSPACE_ID", "REPORT_ID")
+        env = {name: os.getenv(name) for name in names}
+        missing = [name for name in names if not env[name]]
+        if missing:
+            return jsonify({"error": f"Power BI is not set up. Add to .env: {', '.join(missing)}"}), 400
 
+        token = requests.post(
+            f"https://login.microsoftonline.com/{env['TENANT_ID']}/oauth2/v2.0/token",
+            data={
+                'grant_type': 'client_credentials',
+                'client_id': env['CLIENT_ID'],
+                'client_secret': env['CLIENT_SECRET'],
+                'scope': 'https://analysis.windows.net/powerbi/api/.default'
+            }, timeout=30).json()
+        if 'access_token' not in token:
+            return jsonify({"error": f"Power BI sign-in failed: {token.get('error_description', token)}"}), 502
 
-        url = f"https://login.microsoftonline.com/{tenant_id}/oauth2/v2.0/token"
-        headers = {'Content-Type': 'application/x-www-form-urlencoded'}
-        data = {
-            'grant_type': 'client_credentials',
-            'client_id': client_id,
-            'client_secret': client_secret,
-            'scope': 'https://analysis.windows.net/powerbi/api/.default'
-        }
-
-        token_response = requests.post(url, headers=headers, data=data).json()
-        access_token = token_response.get('access_token')
-
-        if not access_token:
-            return jsonify({"error": "Failed to get access token"}), 500
-
-        # Embed token
-        embed_url = f"https://api.powerbi.com/v1.0/myorg/groups/{workspace_id}/reports/{report_id}/GenerateToken"
-        report_headers = {
-            "Authorization": f"Bearer {access_token}",
-            "Content-Type": "application/json"
-        }
-        embed_config = {
-            "accessLevel": "view"
-        }
-
-        embed_response = requests.post(embed_url, headers=report_headers, json=embed_config).json()
+        report = (f"https://api.powerbi.com/v1.0/myorg/groups/{env['WORKSPACE_ID']}"
+                  f"/reports/{env['REPORT_ID']}/GenerateToken")
+        embed = requests.post(report, headers={"Authorization": f"Bearer {token['access_token']}"},
+                              json={"accessLevel": "view"}, timeout=30)
+        if not embed.ok:
+            return jsonify({"error": f"Power BI refused the report: {embed.status_code} {embed.text}"}), 502
 
         return jsonify({
-            "embedUrl": f"https://app.powerbi.com/reportEmbed?reportId={report_id}&groupId={workspace_id}",
-            "embedToken": embed_response.get('token'),
-            "reportId": report_id
+            "embedUrl": f"https://app.powerbi.com/reportEmbed?reportId={env['REPORT_ID']}&groupId={env['WORKSPACE_ID']}",
+            "embedToken": embed.json()['token'],
+            "reportId": env['REPORT_ID']
         })
 
     except Exception as e:
-        import traceback
-        print("❌ Power BI Embed Token Error:")
-        traceback.print_exc()  # 👈 this will show the real issue
+        logger.error("Power BI embed token error", exc_info=True)
         return {"error": str(e)}, 500
 
 
     
 @app.after_request
 def after_request(response):
-    response.headers.add('Access-Control-Allow-Origin', '*')
-    response.headers.add('Access-Control-Allow-Headers', 'Content-Type,Authorization')
-    response.headers.add('Access-Control-Allow-Methods', 'GET,PUT,POST,DELETE,OPTIONS')
+    # Only the desktop app (a file:// page) may call this API, not websites open in a browser
+    origin = request.headers.get('Origin')
+    if origin in ('null', 'file://'):
+        response.headers['Access-Control-Allow-Origin'] = origin
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
     return response
 
 @app.route('/ping', methods=['GET'])
@@ -421,5 +366,5 @@ def ping():
 
 if __name__ == '__main__':
     logger.info("Starting Flask server")
-    app.run(host='0.0.0.0', port=5000, debug=True)
+    app.run(host='127.0.0.1', port=5000)
 

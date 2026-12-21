@@ -7,8 +7,11 @@ const Chart = require('chart.js/auto');
 
 // Flask server URL
 const SERVER_URL = process.env.SERVER_URL || 'http://127.0.0.1:5000'; // Default to localhost if not set
-// Check if SERVER_URL is correctly defined
-console.log('Current SERVER_URL:', SERVER_URL);
+
+// Posts, usernames and imported files are untrusted: escape them before using innerHTML
+function escapeHtml(value) {
+    return String(value ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+}
 console.log('Using SERVER_URL:', SERVER_URL);
 
 // App state
@@ -20,8 +23,7 @@ const appState = {
     analysisResults: null,
     outputDirectory: null,
     logs: [],
-    serverStatus: 'unknown',  // Add server status tracking
-    serverChecked: false      // Flag to track if server was checked
+    serverStatus: 'unknown'
 };
 
 // DOM Elements - Tabs
@@ -70,13 +72,9 @@ const totalCountEl = document.getElementById('total-count');
 // DOM Elements - Analysis
 const analysisMethodEl = document.getElementById('analysis-method');
 const languageEl = document.getElementById('language');
-const excludeRetweetsEl = document.getElementById('exclude-retweets');
-const excludeRepliesEl = document.getElementById('exclude-replies');
 const runAnalysisBtn = document.getElementById('btn-run-analysis');
 const analysisSummaryEl = document.getElementById('analysis-summary');
 const exportPdfBtn = document.getElementById('btn-export-pdf');
-const exportHtmlBtn = document.getElementById('btn-export-html');
-const exportExcelBtn = document.getElementById('btn-export-excel');
 
 // DOM Elements - Visualization
 const refreshVizBtn = document.getElementById('btn-refresh-viz');
@@ -162,47 +160,14 @@ document.addEventListener('DOMContentLoaded', async () => {
     // Add event listeners
     addEventListeners();
     
-    // Check server status
-    checkServerStatus();
+    // The server needs a while to load the model, so keep checking until it answers
+    ipcRenderer.on('log-message', (event, message, type) => logMessage(message, type));
+    waitForServer();
     
     // Log app start
     logMessage('Application started', 'info');
     updateStatus('Ready');
 });
-
-// Check Flask server status
-async function checkServerStatus() {
-    console.log('Checking server status at:', SERVER_URL);
-    updateServerStatus('checking');
-    try {
-        // Add logging for debugging
-        console.log('Sending ping request to:', `${SERVER_URL}/ping`);
-        const response = await fetch(`${SERVER_URL}/ping`, {
-            method: 'GET',
-            headers: { 'Content-Type': 'application/json' }
-        });
-        
-        console.log('Server ping response:', response.status, response.statusText);
-
-        if (response.ok) {
-            updateServerStatus('connected');
-            appState.serverStatus = 'connected';
-            logMessage('Flask server is running and connected', 'info');
-        } else {
-            updateServerStatus('error');
-            appState.serverStatus = 'error';
-            logMessage('Flask server returned an error response', 'error');
-        }
-    } catch (error) {
-        updateServerStatus('disconnected');
-        appState.serverStatus = 'disconnected';
-        logMessage(`Failed to connect to Flask server: ${error.message}`, 'error');
-        showToast('Cannot connect to the backend server. Make sure the server is running.', 'error');
-    }
-    
-    appState.serverChecked = true;
-// Ensure the preceding block is properly closed
-    }
 
 // Update server status indicator
 function updateServerStatus(status) {
@@ -301,64 +266,30 @@ function initVizTabs() {
     });
 }
 
-// 🌐 Power BI Embed Setup
-
+// Power BI dashboard, loaded when its tab is opened or Refresh is pressed
 async function loadPowerBIDashboard() {
-    const powerbiFrame = document.getElementById("powerbi-frame");
-
-    if (!powerbiFrame) return;
-
+    const frame = document.getElementById('powerbi-frame');
+    const message = document.getElementById('powerbi-message');
     try {
-        const response = await fetch(`${SERVER_URL}/get-powerbi-token`, {
-            method: "POST",
-            headers: { "Content-Type": "application/json" }
+        message.textContent = 'Loading dashboard...';
+        const { embedToken, embedUrl, reportId } = await postJson('/get-powerbi-token', {});
+        const pbi = require('powerbi-client');
+        const service = new pbi.service.Service(
+            pbi.factories.hpmFactory, pbi.factories.wpmpFactory, pbi.factories.routerFactory);
+        service.reset(frame);
+        service.embed(frame, {
+            type: 'report',
+            id: reportId,
+            embedUrl,
+            accessToken: embedToken,
+            tokenType: pbi.models.TokenType.Embed
         });
-
-        const result = await response.json();
-
-        if (result.embedToken && result.embedUrl) {
-            powerbiFrame.innerHTML = `
-                <iframe
-                    width="100%"
-                    height="600"
-                    src="${result.embedUrl}&embedToken=${result.embedToken}"
-                    frameborder="0"
-                    allowFullScreen="true">
-                </iframe>
-            `;
-        } else {
-            powerbiFrame.innerHTML = `<p>❌ Failed to load Power BI report</p>`;
-        }
-    } catch (err) {
-        powerbiFrame.innerHTML = `<p>🚫 Error loading dashboard: ${err.message}</p>`;
+        message.textContent = '';
+    } catch (error) {
+        message.textContent = error.message;
+        logMessage(`Power BI: ${error.message}`, 'warning');
     }
 }
-
-// 🔄 Manual Refresh Button Function
-function refreshPowerBI() {
-    const powerbiFrame = document.getElementById("powerbi-frame");
-    if (powerbiFrame) {
-        powerbiFrame.src = powerbiFrame.src; // Reloads the iframe
-    }
-}
-
-// 🕒 Optional: Auto-refresh every 5 minutes (ONLY if tab is open)
-setInterval(() => {
-    const dashboardPane = document.getElementById("dashboard");
-    const powerbiFrame = document.getElementById("powerbi-frame");
-    if (dashboardPane && dashboardPane.classList.contains("active") && powerbiFrame) {
-        powerbiFrame.src = powerbiFrame.src;
-    }
-}, 5 * 60 * 1000); // 5 minutes
-
-// 📌 Load dashboard when dashboard tab is clicked
-document.addEventListener("DOMContentLoaded", () => {
-    const dashboardTab = document.querySelector('[data-tab="dashboard"]');
-    if (dashboardTab) {
-        dashboardTab.addEventListener("click", loadPowerBIDashboard);
-    }
-});
-
 
 // Help tooltip initialization
 function initHelpTooltips() {
@@ -394,11 +325,16 @@ function showModal(title, content) {
 }
 
 // Add event listeners for UI interactions
-// Define missing functions
-function exportLog() {
-    // Implement your export log functionality here
-    console.log('Export log function called');
-    showToast('Export log functionality not yet implemented', 'warning');
+async function exportLog() {
+    const savePath = await ipcRenderer.invoke('open-save-dialog', {
+        title: 'Export Log',
+        defaultPath: path.join(appState.outputDirectory, 'app_log.txt'),
+        filters: [{ name: 'Text Files', extensions: ['txt'] }]
+    });
+    if (!savePath) return;
+    const lines = appState.logs.map(l => `${l.timestamp} [${l.type.toUpperCase()}] ${l.message}`);
+    await ipcRenderer.invoke('write-file', savePath, lines.join('\n'));
+    showToast('Log exported successfully', 'success');
 }
 
 function clearLog() {
@@ -427,19 +363,22 @@ function addEventListeners() {
     
     // Data actions
     safeAddListener(exportRawDataBtn, 'click', exportRawData);
-    safeAddListener(importDataBtn, 'click', importData);
+    // Wrapped so the click event is not taken for clearBeforeImport
+    safeAddListener(importDataBtn, 'click', () => importData(false));
     safeAddListener(clearDataBtn, 'click', clearData);
     
     // Analysis
     safeAddListener(runAnalysisBtn, 'click', runAnalysis);
     safeAddListener(exportPdfBtn, 'click', exportAsPdf);
-    safeAddListener(exportHtmlBtn, 'click', exportAsHtml);
-    safeAddListener(exportExcelBtn, 'click', exportAsExcel);
     
     // Visualization
     safeAddListener(refreshVizBtn, 'click', refreshVisualizations);
     safeAddListener(exportImagesBtn, 'click', exportImages);
     safeAddListener(generateReportBtn, 'click', generateReport);
+    
+    // Power BI
+    safeAddListener(document.querySelector('[data-tab="dashboard"]'), 'click', loadPowerBIDashboard);
+    safeAddListener(document.getElementById('btn-refresh-powerbi'), 'click', loadPowerBIDashboard);
     
     // Logs
     safeAddListener(searchLogBtn, 'click', searchLogs);
@@ -485,7 +424,7 @@ function logMessage(message, type = 'info') {
         logItem.innerHTML = `
             <span class="log-timestamp">${timestamp}</span>
             <span class="log-type">${type.toUpperCase()}</span>
-            <span class="log-message">${message}</span>
+            <span class="log-message">${escapeHtml(message)}</span>
         `;
         
         logContentEl.appendChild(logItem);
@@ -505,52 +444,12 @@ function updateStatus(message) {
     }
 }
 
-// Set progress bar value (0-100)
-function setProgress(value) {
-    if (progressBarEl) {
-        progressBarEl.style.width = `${value}%`;
-        
-        // Hide progress bar when 0
-        if (value === 0) {
-            progressBarEl.parentElement.classList.add('hidden');
-        } else {
-            progressBarEl.parentElement.classList.remove('hidden');
-        }
-    }
-}
-
-// Show toast notification
-function showToast(message, type = 'info') {
-    const toast = document.createElement('div');
-    toast.className = `toast ${type}`;
-    toast.innerHTML = `
-        <div class="toast-content">
-            <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle'}"></i>
-            <span>${message}</span>
-        </div>
-        <button class="close-toast">&times;</button>
-    `;
-    
-    // Add to container
-    toastContainer.appendChild(toast);
-    
-    // Add close button listener
-    toast.querySelector('.close-toast').addEventListener('click', () => {
-        toast.classList.add('hiding');
-        setTimeout(() => {
-            toast.remove();
-        }, 300);
-    });
-    
-    // Auto remove after 5 seconds
-    setTimeout(() => {
-        if (toast.parentNode) {
-            toast.classList.add('hiding');
-            setTimeout(() => {
-                if (toast.parentNode) toast.remove();
-            }, 300);
-        }
-    }, 5000);
+// Append only the items whose id is not there yet; returns how many were added
+function addNewItems(key, items) {
+    const seen = new Set(appState[key].map(item => item.id));
+    const fresh = items.filter(item => !seen.has(item.id) && seen.add(item.id));
+    appState[key] = [...appState[key], ...fresh];
+    return fresh.length;
 }
 
 // Update data counts
@@ -580,7 +479,7 @@ function updateDataCounts() {
 async function connectToTwitter() {
     try {
         // Check if server is available first
-        if (!appState.serverChecked) {
+        if (appState.serverStatus !== 'connected') {
             await checkServerStatus();
         }
         
@@ -662,7 +561,7 @@ async function connectToTwitter() {
 async function connectToInstagram() {
     try {
         // Check if server is available first
-        if (!appState.serverChecked) {
+        if (appState.serverStatus !== 'connected') {
             await checkServerStatus();
         }
         
@@ -798,18 +697,13 @@ function renderAnalysisReport(data) {
             const users = Array.from(hashtagUsers[tag]);
             const userList = users.map(user => {
                 const loc = userDetails[tag][user];
-                return `<li><strong>${user}</strong>${loc ? ` <span class='user-location'>(📍 ${loc})</span>` : ''}</li>`;
+                return `<li><strong>${escapeHtml(user)}</strong>${loc ? ` <span class='user-location'>(📍 ${escapeHtml(loc)})</span>` : ''}</li>`;
             }).join('');
-
-            const times = timestamps[tag].map(t => t.getTime());
-            const min = Math.min(...times);
-            const max = Math.max(...times);
-            const days = Math.max(1, Math.round((max - min) / (1000 * 60 * 60 * 24)));
 
             return `
                 <div class="tag-card">
-                    <div class="tag-name">#${tag}</div>
-                    <div class="tag-stats">Used by <strong>${count}</strong> users</div>
+                    <div class="tag-name">#${escapeHtml(tag)}</div>
+                    <div class="tag-stats">Used in <strong>${count}</strong> posts</div>
                     <div class="tag-users">
                         <ul>${userList}</ul>
                     </div>
@@ -843,7 +737,7 @@ function renderAnalysisReport(data) {
             <div class="distribution-list">
                 ${Object.entries(platformCounts).map(([platform, count]) => `
                     <div class="platform-card">
-                        <strong>${platform}</strong><br>
+                        <strong>${escapeHtml(platform)}</strong><br>
                         <span class="count">${count} records</span>
                     </div>`).join('')}
             </div>
@@ -869,10 +763,10 @@ function renderAnalysisReport(data) {
         const resultItem = document.createElement('div');
         resultItem.className = `result-item ${item.sentiment.toLowerCase()}`;
         resultItem.innerHTML = `
-            <p class="result-text">${item.cleaned_text || item.text || ''}</p>
+            <p class="result-text">${escapeHtml(item.cleaned_text || item.text)}</p>
             <div class="result-meta">
                 <span class="sentiment ${item.sentiment.toLowerCase()}">${item.sentiment}</span>
-                ${item.platform ? `<span class="platform">${item.platform}</span>` : ''}
+                ${item.platform ? `<span class="platform">${escapeHtml(item.platform)}${item.type === 'comment' ? ' comment' : ''}</span>` : ''}
             </div>
         `;
         sampleResults.appendChild(resultItem);
@@ -1076,7 +970,7 @@ async function fetchTwitterData() {
         }
         
         if (Array.isArray(result.data)) {
-            appState.twitterData = [...appState.twitterData, ...result.data];
+            addNewItems('twitterData', result.data);
             console.log('Updated Twitter data count:', appState.twitterData.length); // Debug log
             
             updateDataCounts();
@@ -1086,7 +980,6 @@ async function fetchTwitterData() {
 
             showToast(`Successfully fetched ${result.data.length} tweets`, 'success');
             logMessage(`Twitter data fetch completed: ${result.data.length} tweets retrieved`, 'info');
-            updateStatus('Twitter data fetched and analyzed');
         } else {
             console.error('Twitter fetch error: Expected array but got', typeof result.data);
             throw new Error('Invalid data structure received from server');
@@ -1157,7 +1050,7 @@ async function fetchInstagramData() {
         console.log('Instagram fetch result:', result); // Debug log
 
         if (Array.isArray(result.data)) {
-            appState.instagramData = [...appState.instagramData, ...result.data];
+            addNewItems('instagramData', result.data);
             console.log('Updated Instagram data count:', appState.instagramData.length); // Debug log
 
             updateDataCounts();
@@ -1165,14 +1058,12 @@ async function fetchInstagramData() {
             await runAnalysis();
 
             showToast(`Successfully fetched ${result.data.length} Instagram posts`, 'success');
-            logMessage(`Instagram data fetch and analysiscompleted: ${result.data.length} posts retrieved`, 'info');
-            updateStatus('Instagram data fetched and analyzed');
+            logMessage(`Instagram data fetch completed: ${result.data.length} posts retrieved`, 'info');
         } else {
             console.error('Instagram fetch error: Expected array but got', result.data);
             throw new Error('Invalid data received from server.', 'error');
         }
 
-        updateStatus('Instagram data fetched successfully');
         setProgress(100);
         
         // Enable data actions
@@ -1224,11 +1115,7 @@ async function exportRawData() {
         }
         
         // Save file
-        await ipcRenderer.invoke('save-file', {
-            defaultPath: savePath,
-            data: JSON.stringify(data, null, 2)
-        });
-
+        await ipcRenderer.invoke('write-file', savePath, JSON.stringify(data, null, 2));
         
         showToast('Data exported successfully', 'success');
         logMessage(`Raw data exported to ${savePath}`, 'info');
@@ -1245,31 +1132,23 @@ async function exportRawData() {
     }
 }
 
-function calculateStats(data) {
-    // Calculate summary statistics
-    const total = data.length;
-    const positive = data.filter(d => d.sentiment === 'Positive').length;
-    const negative = data.filter(d => d.sentiment === 'Negative').length;
-    const neutral = total - positive - negative;
-    
-    return {
-        total_analyzed: total,
-        sentiment_distribution: {
-            positive: (positive / total * 100).toFixed(1),
-            negative: (negative / total * 100).toFixed(1),
-            neutral: (neutral / total * 100).toFixed(1)
-        },
-        average_sentiment: calculateAverageScore(data)
-    };
-}
-
-function calculateAverageScore(data) {
-    const scores = data.map(d => {
-        if (d.sentiment === 'Positive') return 1;
-        if (d.sentiment === 'Negative') return -1;
-        return 0;
-    });
-    return (scores.reduce((a,b) => a + b, 0) / scores.length).toFixed(2);
+// Parse a JSON file, or JSON Lines (one object per line)
+function parseImportFile(content) {
+    const text = content.replace(/^\uFEFF/, '').trim();
+    let data;
+    try {
+        data = JSON.parse(text);
+    } catch (error) {
+        const lines = text.split(/\r?\n/).filter(line => line.trim());
+        try {
+            if (lines.length < 2) throw error;
+            data = lines.map(line => JSON.parse(line));
+        } catch {
+            throw new Error(`Invalid JSON format: ${error.message}`);
+        }
+    }
+    if (!data || typeof data !== 'object') throw new Error('Expected a JSON object or list');
+    return data;
 }
 
 async function importData(clearBeforeImport = false) {
@@ -1277,16 +1156,6 @@ async function importData(clearBeforeImport = false) {
         updateStatus('Importing data...');
         setProgress(30);
 
-        // If clearBeforeImport is true, clear existing data first
-        if (clearBeforeImport) {
-            // Clear all existing data
-            appState.twitterData = [];
-            appState.instagramData = [];
-            updateDataCounts();
-            logMessage('Cleared existing data before import', 'info');
-            showToast('Existing data cleared successfully', 'success');
-        }
-        
         // Get file path from main process
         const filePath = await ipcRenderer.invoke('open-file-dialog', {
             title: 'Import Data',
@@ -1305,329 +1174,17 @@ async function importData(clearBeforeImport = false) {
         
         // Read file
         const fileContent = await ipcRenderer.invoke('read-file', filePath);
-        console.log('File content length:', fileContent.length);
-        
-        // Debug the raw file content preview
-        if (fileContent.length > 0) {
-            console.log('File content preview:', fileContent.substring(0, 200) + '...');
-        }
-        
-        // Function to repair common JSON syntax errors
-        const repairJSON = (jsonString) => {
-            let result = jsonString.trim();
-            
-            // Remove BOM character if present
-            if (result.charCodeAt(0) === 0xFEFF) {
-                result = result.slice(1);
-            }
-            
-            // Handle specific syntax errors
-            
-            // 1. Fix missing commas between properties
-            result = result.replace(/}(\s*){/g, '},{');
-            result = result.replace(/](\s*){/g, '],{');
-            result = result.replace(/}(\s*)\[/g, '},[');
-            result = result.replace(/"(\s*){/g, '",{');
-            result = result.replace(/}(\s*)"/g, '},"');
-            
-            // 2. Fix trailing commas before closing brackets
-            result = result.replace(/,(\s*[\]}])/g, '$1');
-            
-            // 3. Fix property values followed by another property without comma
-            result = result.replace(/"([^"]*)"(\s*)"([^"]*)"/g, '"$1","$3"');
-            result = result.replace(/(\d+|true|false|null)(\s*)"([^"]*)"/g, '$1,"$3"');
-            result = result.replace(/"([^"]*)"(\s*)(\d+|true|false|null)/g, '"$1",$3');
-            
-            // 4. Fix unquoted property names
-            result = result.replace(/([{,]\s*)([a-zA-Z0-9_$]+)(\s*:)/g, '$1"$2"$3');
-            
-            // 5. Fix single quotes used instead of double quotes
-            result = result.replace(/'([^']*)'/g, '"$1"');
-            
-            // 6. Fix trailing property with no value
-            result = result.replace(/"([^"]*)"(\s*)(}|])/g, '"$1":null$3');
-            
-            // 7. Fix properties with equals instead of colon
-            result = result.replace(/"([^"]*)"\s*=\s*/g, '"$1":');
+        const importedData = parseImportFile(fileContent);
 
-            // 8. Extra safeguard for objects that start with a property but no opening brace
-            if (!result.trimStart().startsWith('{') && !result.trimStart().startsWith('[')) {
-                if (result.includes(':')) {
-                    result = '{' + result;
-                }
-            }
-            
-            // 9. Make sure JSON is properly wrapped in { } or [ ]
-            if (!result.trimEnd().endsWith('}') && !result.trimEnd().endsWith(']')) {
-                if (result.trimStart().startsWith('{')) {
-                    result = result + '}';
-                } else if (result.trimStart().startsWith('[')) {
-                    result = result + ']';
-                }
-            }
-            
-            return result;
-        };
-        
-        // Try multiple approaches to parse the JSON
-        let importedData;
-        let parseSuccess = false;
-        let parseError;
-        
-        // Approach 1: Basic parsing with minimal cleaning
-        try {
-            let cleanedContent = fileContent.trim();
-            if (cleanedContent.charCodeAt(0) === 0xFEFF) { // Remove BOM
-                cleanedContent = cleanedContent.slice(1);
-            }
-            importedData = JSON.parse(cleanedContent);
-            parseSuccess = true;
-            console.log('Basic JSON parsing successful');
-
-            // 🔧 Wrap flat arrays if needed
-            if (Array.isArray(importedData)) {
-                console.log('Detected flat array structure. Wrapping based on content type.');
-                let twitter = [];
-                let instagram = [];
-
-                importedData.forEach(item => {
-                    if (item.tweet_text) {
-                        twitter.push(item);
-                    } else if (item.caption) {
-                        instagram.push(item);
-                    }
-                });
-
-                importedData = { twitter, instagram };
-                console.log(`Wrapped into twitter (${twitter.length}), instagram (${instagram.length})`);
-            }
-
-        } catch (error) {
-            console.log('Basic parsing failed:', error.message);
-            parseError = error;
-        }
-        
-        // Approach 2: Try with standard repair
-        if (!parseSuccess) {
-            try {
-                const repairedJSON = repairJSON(fileContent);
-                console.log('Repaired JSON preview:', repairedJSON.substring(0, 200) + '...');
-                importedData = JSON.parse(repairedJSON);
-                parseSuccess = true;
-                console.log('Repaired JSON parsing successful');
-            } catch (error) {
-                console.log('Standard repair parsing failed:', error.message);
-                parseError = error;
-            }
-        }
-        
-        // Approach 3: Try with JSON extraction
-        if (!parseSuccess) {
-            try {
-                // Find anything that looks like a complete JSON object or array
-                const jsonMatch = fileContent.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
-                if (jsonMatch) {
-                    const extractedJSON = repairJSON(jsonMatch[0]);
-                    console.log('Extracted JSON preview:', extractedJSON.substring(0, 200) + '...');
-                    importedData = JSON.parse(extractedJSON);
-                    parseSuccess = true;
-                    console.log('Extracted JSON parsing successful');
-                }
-            } catch (error) {
-                console.log('JSON extraction parsing failed:', error.message);
-                parseError = error;
-            }
-        }
-        
-        // Approach 4: Line-by-line parsing for JSONL or multiple objects
-        if (!parseSuccess) {
-            try {
-                const lines = fileContent.split('\n');
-                for (let i = 0; i < lines.length; i++) {
-                    try {
-                        if (lines[i].trim()) {
-                            const lineData = JSON.parse(lines[i]);
-                            if (lineData && typeof lineData === 'object') {
-                                importedData = lineData;
-                                parseSuccess = true;
-                                console.log('Line-by-line parsing successful at line', i + 1);
-                                break;
-                            }
-                        }
-                    } catch (lineError) {
-                        // Skip lines that don't parse
-                    }
-                }
-            } catch (error) {
-                console.log('Line-by-line parsing failed:', error.message);
-            }
-        }
-        
-        // Approach 5: Aggressive recovery - manually replace common error patterns
-        if (!parseSuccess) {
-            try {
-                let aggressiveRepair = fileContent;
-                
-                // Target the specific positions mentioned in the error messages
-                const errorPositions = [41, 146]; // From your error messages
-                
-                // For each error position, try to fix the surrounding content
-                errorPositions.forEach(pos => {
-                    if (pos < aggressiveRepair.length) {
-                        // Look at characters around the error position
-                        const startPos = Math.max(0, pos - 20);
-                        const endPos = Math.min(aggressiveRepair.length, pos + 20);
-                        const errorContext = aggressiveRepair.substring(startPos, endPos);
-                        console.log(`Error context around position ${pos}:`, errorContext);
-                        
-                        // Insert a comma if it seems like one is missing
-                        // This specifically addresses the "Expected ',' or '}'" errors
-                        const beforeError = aggressiveRepair.substring(0, pos);
-                        const afterError = aggressiveRepair.substring(pos);
-                        
-                        // Insert comma between value and next property
-                        if (/["\d\w](\s*)["a-zA-Z]/.test(errorContext)) {
-                            aggressiveRepair = beforeError + ',' + afterError;
-                            console.log(`Inserted comma at position ${pos}`);
-                        }
-                    }
-                });
-                
-                // Final repair pass
-                aggressiveRepair = repairJSON(aggressiveRepair);
-                console.log('Aggressively repaired JSON preview:', aggressiveRepair.substring(0, 200) + '...');
-                importedData = JSON.parse(aggressiveRepair);
-                parseSuccess = true;
-                console.log('Aggressive repair parsing successful');
-            } catch (error) {
-                console.log('Aggressive repair parsing failed:', error.message);
-                parseError = error;
-            }
-        }
-        
-        // Approach 6: Last resort - Try to manually extract just the data arrays
-        if (!parseSuccess) {
-            try {
-                // Look for twitter or instagram arrays specifically
-                const twitterMatch = fileContent.match(/"twitter"\s*:\s*(\[[\s\S]*?\])/);
-                const instagramMatch = fileContent.match(/"instagram"\s*:\s*(\[[\s\S]*?\])/);
-                
-                let tempData = {};
-                
-                if (twitterMatch) {
-                    try {
-                        const twitterArray = JSON.parse(repairJSON(twitterMatch[1]));
-                        if (Array.isArray(twitterArray)) {
-                            tempData.twitter = twitterArray;
-                            console.log('Successfully extracted Twitter array with', twitterArray.length, 'items');
-                        }
-                    } catch (e) {
-                        console.log('Failed to parse Twitter array:', e.message);
-                    }
-                }
-                
-                if (instagramMatch) {
-                    try {
-                        const instagramArray = JSON.parse(repairJSON(instagramMatch[1]));
-                        if (Array.isArray(instagramArray)) {
-                            tempData.instagram = instagramArray;
-                            console.log('Successfully extracted Instagram array with', instagramArray.length, 'items');
-                        }
-                    } catch (e) {
-                        console.log('Failed to parse Instagram array:', e.message);
-                    }
-                }
-                
-                if (tempData.twitter || tempData.instagram) {
-                    importedData = tempData;
-                    parseSuccess = true;
-                    console.log('Array extraction successful');
-                }
-            } catch (error) {
-                console.log('Array extraction failed:', error.message);
-                parseError = error;
-            }
-        }
-        
-        // If all parsing approaches fail
-        if (!parseSuccess) {
-            // Provide more detailed diagnosis
-            let errorDetails = '';
-            
-            if (parseError && parseError.message.includes('position')) {
-                const posMatch = parseError.message.match(/position (\d+)/);
-                if (posMatch && posMatch[1]) {
-                    const errorPos = parseInt(posMatch[1]);
-                    const start = Math.max(0, errorPos - 30);
-                    const end = Math.min(fileContent.length, errorPos + 30);
-                    
-                    errorDetails = `\nProblem area: "${fileContent.substring(start, errorPos)}` + 
-                                  ` 👉 ${fileContent.substring(errorPos, errorPos + 1)} 👈 ` + 
-                                  `${fileContent.substring(errorPos + 1, end)}"`;
-                }
-            }
-            
-            throw new Error(`Invalid JSON format: ${parseError.message}.${errorDetails} Please check the file format and try again.`);
-        }
-        
-        // Validate data format
-        if (!importedData || (typeof importedData !== 'object')) {
-            throw new Error('Invalid file content - expected JSON object');
-        }
-
-        // *** KEY CHANGE #1: Handle direct array input by checking if importedData is an array ***
         let twitterData = [];
         let instagramData = [];
         
         if (Array.isArray(importedData)) {
-            console.log('Detected direct array input - checking content type');
-            
-            // Sample several items to determine what kind of data this is
-            const sampleSize = Math.min(5, importedData.length);
-            const samples = importedData.slice(0, sampleSize);
-            
-            // Look for Twitter-specific fields in samples
-            const twitterSignatures = ['tweet_text', 'tweet_like_count', 'tweet_retweet_count', 'followers_count'];
-            const instagramSignatures = ['media_type', 'shortCode', 'ownerUsername', 'displayUrl', 'caption'];
-            
-            let twitterMatchCount = 0;
-            let instagramMatchCount = 0;
-            
-            // Count how many signatures match in the samples
-            samples.forEach(item => {
-                if (!item || typeof item !== 'object') return;
-                
-                const itemKeys = Object.keys(item);
-                
-                twitterSignatures.forEach(sig => {
-                    if (itemKeys.includes(sig)) twitterMatchCount++;
-                });
-                
-                instagramSignatures.forEach(sig => {
-                    if (itemKeys.includes(sig)) instagramMatchCount++;
-                });
-            });
-            
-            console.log(`Data signatures - Twitter: ${twitterMatchCount}, Instagram: ${instagramMatchCount}`);
-            
-            // Determine data type based on signature matches
-            if (twitterMatchCount > instagramMatchCount) {
-                console.log('Detected direct Twitter data array');
-                twitterData = importedData;
-            } else if (instagramMatchCount > 0) {
-                console.log('Detected direct Instagram data array');
-                instagramData = importedData;
-            } else {
-                // If no clear match, try one more detection method - look for username field
-                // Twitter data usually has 'username' while Instagram has 'ownerUsername'
-                const hasUsername = samples.some(item => item && item.username);
-                if (hasUsername) {
-                    console.log('Detected likely Twitter data based on username field');
-                    twitterData = importedData;
-                } else {
-                    console.log('Unable to determine array type - will try generic import');
-                }
-            }
+            // A flat list, such as an Apify export: decide item by item
+            const isInstagram = item => 'caption' in item || 'ownerUsername' in item || 'shortCode' in item;
+            const items = importedData.filter(item => item && typeof item === 'object');
+            instagramData = items.filter(isInstagram);
+            twitterData = items.filter(item => !isInstagram(item) && (item.tweet_text || item.text || item.full_text));
         } else {
             // Original logic for object with twitter/instagram keys
             twitterData = importedData.twitter || [];
@@ -1700,12 +1257,12 @@ async function importData(clearBeforeImport = false) {
             return;
         }
         
-        // Store data before merge to check if new data was added
-        const prevTwitterCount = appState.twitterData.length;
-        const prevInstagramCount = appState.instagramData.length;
-        
-        console.log('Current Twitter data count before merge:', prevTwitterCount);
-        console.log('Current Instagram data count before merge:', prevInstagramCount);
+        // Clear only now, so that cancelling or picking a bad file loses nothing
+        if (clearBeforeImport) {
+            appState.twitterData = [];
+            appState.instagramData = [];
+            logMessage('Cleared existing data before import', 'info');
+        }
 
         // Function to normalize data structure and ensure required fields
         const normalizeData = (items, dataType) => {
@@ -1717,19 +1274,10 @@ async function importData(clearBeforeImport = false) {
                 
                 // Ensure id field exists
                 if (!normalized.id) {
-                    if (dataType === 'twitter') {
-                        normalized.id = item.tweet_id || 
-                                       item.id_str || 
-                                       (item.text && item.created_at ? 
-                                        `tw_${item.text.substring(0, 20)}_${item.created_at}` : 
-                                        `tw_${Math.random().toString(36).substring(2, 15)}`);
-                    } else {
-                        normalized.id = item.media_id || 
-                                       item.shortcode || 
-                                       (item.caption && item.timestamp ? 
-                                        `ig_${item.caption.substring(0, 20)}_${item.timestamp}` : 
-                                        `ig_${Math.random().toString(36).substring(2, 15)}`);
-                    }
+                    // Built from the content, so importing the same file twice gives the same id
+                    const text = item.tweet_text || item.caption || item.text || item.full_text || '';
+                    normalized.id = item.tweet_id || item.id_str || item.media_id || item.shortCode || item.shortcode ||
+                        `${dataType}_${item.username || item.ownerUsername || ''}_${item.date_time || item.timestamp || item.created_at || ''}_${text.slice(0, 60)}`;
                 }
                 
                 return normalized;
@@ -1737,44 +1285,10 @@ async function importData(clearBeforeImport = false) {
         };
 
         // Normalize and deduplicate data
-        let newTwitterCount = 0;
-        let newInstagramCount = 0;
-        
-        if (Array.isArray(twitterData) && twitterData.length > 0) {
-            const normalizedTwitterData = normalizeData(twitterData, 'twitter');
-            
-            // Get existing IDs
-            const existingIds = new Set(appState.twitterData.map(item => item.id));
-            
-            // Filter for new items
-            const newTwitterData = normalizedTwitterData.filter(item => !existingIds.has(item.id));
-            
-            newTwitterCount = newTwitterData.length;
-            console.log('New unique Twitter data count:', newTwitterCount);
-            
-            if (newTwitterCount > 0) {
-                appState.twitterData = [...appState.twitterData, ...newTwitterData];
-                console.log('Updated Twitter data after import:', appState.twitterData.length);
-            }
-        }
-        
-        if (Array.isArray(instagramData) && instagramData.length > 0) {
-            const normalizedInstagramData = normalizeData(instagramData, 'instagram');
-            
-            // Get existing IDs
-            const existingIds = new Set(appState.instagramData.map(item => item.id));
-            
-            // Filter for new items
-            const newInstagramData = normalizedInstagramData.filter(item => !existingIds.has(item.id));
-            
-            newInstagramCount = newInstagramData.length;
-            console.log('New unique Instagram data count:', newInstagramCount);
-            
-            if (newInstagramCount > 0) {
-                appState.instagramData = [...appState.instagramData, ...newInstagramData];
-                console.log('Updated Instagram data after import:', appState.instagramData.length);
-            }
-        }
+        const newTwitterCount = Array.isArray(twitterData) ?
+            addNewItems('twitterData', normalizeData(twitterData, 'twitter')) : 0;
+        const newInstagramCount = Array.isArray(instagramData) ?
+            addNewItems('instagramData', normalizeData(instagramData, 'instagram')) : 0;
         
         const newDataAdded = newTwitterCount > 0 || newInstagramCount > 0;
 
@@ -1839,139 +1353,6 @@ async function importData(clearBeforeImport = false) {
         updateStatus('Import failed');
         setProgress(0);
         
-        // Show more detailed error help with file repair options
-        const errorHelpDiv = document.getElementById('error-help') || document.createElement('div');
-        errorHelpDiv.id = 'error-help';
-        errorHelpDiv.className = 'error-help mt-3 p-3 bg-red-50 text-red-800 rounded-md';
-        errorHelpDiv.innerHTML = `
-            <h4 class="font-bold">Import Troubleshooting:</h4>
-            <ul class="list-disc pl-5 mt-2">
-                <li>Ensure your file is valid JSON format</li>
-                <li>Your JSON should be either an array of Twitter/Instagram items or an object with "twitter"/"instagram" arrays</li>
-                <li>Each item should have appropriate fields (like username, tweet_text for Twitter or caption, shortCode for Instagram)</li>
-                <li>Try opening the file in a text editor to check for formatting issues</li>
-                <li>Consider validating your JSON using an online tool like JSONLint</li>
-            </ul>
-            <div class="mt-3">
-                <button id="repair-json-btn" class="px-3 py-1 bg-blue-600 text-white rounded hover:bg-blue-700">
-                    Repair JSON File
-                </button>
-                <p class="mt-2 text-sm">This will attempt to repair common JSON syntax errors and create a new file</p>
-            </div>
-        `;
-        
-        // Add to the import container
-        const importContainer = document.querySelector('.import-container') || document.body;
-        if (!document.getElementById('error-help')) {
-            importContainer.appendChild(errorHelpDiv);
-            
-            // Add repair button functionality
-            document.getElementById('repair-json-btn').addEventListener('click', async () => {
-                try {
-                    const inputFilePath = await ipcRenderer.invoke('open-file-dialog', {
-                        title: 'Select JSON File to Repair',
-                        filters: [
-                            { name: 'JSON Files', extensions: ['json'] },
-                            { name: 'All Files', extensions: ['*'] }
-                        ],
-                        properties: ['openFile']
-                    });
-                    
-                    if (!inputFilePath) return;
-                    
-                    // Read the file content
-                    const content = await ipcRenderer.invoke('read-file', inputFilePath);
-                    
-                    // Create a repaired version using our helper function
-                    const repairJSON = (jsonString) => {
-                        let result = jsonString.trim();
-                        
-                        // Remove BOM character if present
-                        if (result.charCodeAt(0) === 0xFEFF) {
-                            result = result.slice(1);
-                        }
-                        
-                        // Fix missing commas between properties
-                        result = result.replace(/}(\s*){/g, '},{');
-                        result = result.replace(/](\s*){/g, '],{');
-                        result = result.replace(/}(\s*)\[/g, '},['); 
-                        result = result.replace(/"(\s*){/g, '",{');
-                        result = result.replace(/}(\s*)"/g, '},"');
-                        
-                        // Fix trailing commas before closing brackets
-                        result = result.replace(/,(\s*[\]}])/g, '$1');
-                        
-                        // Fix property values followed by another property without comma
-                        result = result.replace(/"([^"]*)"(\s*)"([^"]*)"/g, '"$1","$3"');
-                        result = result.replace(/(\d+|true|false|null)(\s*)"([^"]*)"/g, '$1,"$3"');
-                        result = result.replace(/"([^"]*)"(\s*)(\d+|true|false|null)/g, '"$1",$3');
-                        
-                        // Fix unquoted property names
-                        result = result.replace(/([{,]\s*)([a-zA-Z0-9_$]+)(\s*:)/g, '$1"$2"$3');
-                        
-                        // Fix single quotes used instead of double quotes
-                        result = result.replace(/'([^']*)'/g, '"$1"');
-                        
-                        // Fix trailing property with no value
-                        result = result.replace(/"([^"]*)"(\s*)(}|])/g, '"$1":null$3');
-                        
-                        // Fix properties with equals instead of colon
-                        result = result.replace(/"([^"]*)"\s*=\s*/g, '"$1":');
-                        
-                        // Make sure JSON is properly wrapped
-                        if (!result.trimStart().startsWith('{') && !result.trimStart().startsWith('[')) {
-                            if (result.includes(':')) {
-                                result = '{' + result;
-                            }
-                        }
-                        
-                        if (!result.trimEnd().endsWith('}') && !result.trimEnd().endsWith(']')) {
-                            if (result.trimStart().startsWith('{')) {
-                                result = result + '}';
-                            } else if (result.trimStart().startsWith('[')) {
-                                result = result + ']';
-                            }
-                        }
-                        
-                        return result;
-                    };
-                    
-                    let repairedContent = repairJSON(content);
-                    
-                    // Test if the repair worked by trying to parse
-                    try {
-                        JSON.parse(repairedContent);
-                        console.log('JSON repair successful - valid JSON created');
-                    } catch (parseError) {
-                        console.log('First repair attempt failed, trying more aggressive repair');
-                        
-                        // More aggressive repair for specific error cases
-                        // Try to extract just valid parts
-                        const jsonMatch = content.match(/(\{[\s\S]*\}|\[[\s\S]*\])/);
-                        if (jsonMatch) {
-                            repairedContent = repairJSON(jsonMatch[0]);
-                        }
-                    }
-                    
-                    // Save the repaired file
-                    const outputFilePath = await ipcRenderer.invoke('save-file-dialog', {
-                        title: 'Save Repaired JSON',
-                        defaultPath: inputFilePath.replace(/\.json$/, '_repaired.json'),
-                        filters: [{ name: 'JSON Files', extensions: ['json'] }]
-                    });
-                    
-                    if (outputFilePath) {
-                        await ipcRenderer.invoke('write-file', outputFilePath, repairedContent);
-                        showToast('JSON file repaired and saved successfully', 'success');
-                        logMessage(`Repaired JSON file saved to: ${outputFilePath}`, 'info');
-                    }
-                } catch (error) {
-                    console.error('JSON repair error:', error);
-                    showToast(`JSON repair failed: ${error.message}`, 'error');
-                    logMessage(`JSON repair failed: ${error.message}`, 'error');
-                }
-            });
-        }
     }
 }
 
@@ -2002,7 +1383,7 @@ function showClearAndImportOption() {
     `;
     
     // Add to the import container
-    const importContainer = document.querySelector('.import-container') || document.querySelector('#import-tab') || document.body;
+    const importContainer = importDataBtn.closest('.panel');
     importContainer.appendChild(duplicateHelpDiv);
     
     // Add functionality to the clear & import button
@@ -2019,36 +1400,12 @@ function showClearAndImportOption() {
     });
 }
 
-// Update the import button event listener to call the modified importData function
-document.getElementById('import-btn').addEventListener('click', () => importData(false));
-
-// Also add a new button in the UI for direct Clear & Import functionality
-function addClearAndImportButton() {
-    const importButtonContainer = document.getElementById('import-btn').parentNode;
-    
-    // Check if button already exists
-    if (document.getElementById('clear-import-btn-main')) {
-        return;
-    }
-    
-    const clearImportBtn = document.createElement('button');
-    clearImportBtn.id = 'clear-import-btn-main';
-    clearImportBtn.className = 'ml-2 px-3 py-2 bg-yellow-600 text-white rounded hover:bg-yellow-700';
-    clearImportBtn.innerHTML = '<i class="fas fa-trash mr-1"></i> Clear & Import';
-    clearImportBtn.title = 'Clear all existing data and import new data';
-    
-    importButtonContainer.appendChild(clearImportBtn);
-    
-    clearImportBtn.addEventListener('click', () => {
-        if (confirm('This will delete all existing data. Continue?')) {
-            importData(true);
-        }
+// Buttons that need analysis results
+function setResultButtons(enabled) {
+    [exportPdfBtn, refreshVizBtn, exportImagesBtn, generateReportBtn].forEach(btn => {
+        if (btn) btn.disabled = !enabled;
     });
 }
-
-// Call this function during initialization
-addClearAndImportButton();
-
 
 // Clear all data
 function clearData() {
@@ -2064,18 +1421,8 @@ function clearData() {
         logMessage('All data cleared', 'info');
         updateStatus('All data cleared');
         
-        // Disable data actions
-        if (appState.twitterData.length === 0 && appState.instagramData.length === 0) {
-            exportRawDataBtn.disabled = true;
-            clearDataBtn.disabled = true;
-            runAnalysisBtn.disabled = true;
-            exportPdfBtn.disabled = true;
-            exportHtmlBtn.disabled = true;
-            exportExcelBtn.disabled = true;
-            refreshVizBtn.disabled = true;
-            exportImagesBtn.disabled = true;
-            generateReportBtn.disabled = true;
-        }
+        // Nothing left to export or draw; updateDataCounts() handled the other buttons
+        setResultButtons(false);
         
         // Clear visualizations
         clearVisualizations();
@@ -2087,57 +1434,17 @@ function clearData() {
     }
 }
 
-// Add this to your initialization code
-const MAX_RETRIES = 3;
-const RETRY_DELAY = 2000; // 2 seconds
-
-async function robustFetch(url, options, retries = MAX_RETRIES) {
-    try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 30000);
-        
-        const response = await fetch(url, {
-            ...options,
-            signal: controller.signal
-        });
-        
-        clearTimeout(timeoutId);
-        
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        return await response.json();
-    } catch (error) {
-        if (retries > 0) {
-            console.log(`Retrying... (${retries} attempts left)`);
-            await new Promise(resolve => setTimeout(resolve, RETRY_DELAY));
-            return robustFetch(url, options, retries - 1);
-        }
-        throw error;
-    }
-}
-
 // Run sentiment analysis
 // Fix for the runAnalysis function to properly handle data
-async function analyzeBatch(data) {
-    try {
-        console.log('Sending batch to analyze:', data.length, 'items');
-        const response = await fetch(`${SERVER_URL}/analyze`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ data })
-        });
-
-        if (!response.ok) throw new Error(`HTTP error! status: ${response.status}`);
-        return await response.json();
-    } catch (error) {
-        console.error('Batch analysis failed:', error);
-        return {
-            data: [],
-            sentiment_distribution: { positive: 0, neutral: 0, negative: 0 },
-            error: error.message
-        };
-    }
+async function postJson(route, body) {
+    const response = await fetch(`${SERVER_URL}${route}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+    });
+    const result = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    return result;
 }
 
 // ✅ Final working runAnalysis with progress and batch handling
@@ -2147,10 +1454,6 @@ async function runAnalysis() {
             ...(Array.isArray(appState.twitterData) ? appState.twitterData : []),
             ...(Array.isArray(appState.instagramData) ? appState.instagramData : [])
           ];
-          
-          console.log("[DEBUG] combinedData type:", typeof combinedData);
-          console.log("[DEBUG] Is combinedData array?", Array.isArray(combinedData));
-          console.log("[DEBUG] combinedData length:", combinedData.length);
           
       if (!combinedData.length) {
         showToast("No data available for analysis", "warning");
@@ -2165,30 +1468,15 @@ async function runAnalysis() {
       progressBar.style.width = "0%";
       progressText.textContent = `Analyzing 0 of ${combinedData.length}`;
   
-    const batchSize = 1000;
+    const batchSize = 100;
     const allResults = [];
-    let hashtagSummary = {};
+    let dbError = null;
 
     for (let i = 0; i < combinedData.length; i += batchSize) {
     const batch = combinedData.slice(i, i + batchSize);
-
-    // Final full-proof debug logs
-    console.log("[DEBUG] i =", i);
-    console.log("[DEBUG] batch.length =", batch.length);
-    console.log("[DEBUG] batch isArray =", Array.isArray(batch));
-    if (!Array.isArray(batch)) {
-        throw new Error("🛑 Sliced batch is NOT an array! combinedData is corrupted.");
-    }
-
-    const result = await analyzeBatch(batch);
-
-    if (Array.isArray(result.data)) {
-        allResults.push(...result.data);
-    }
-
-    if (result.hashtag_analysis) {
-        hashtagSummary = result.hashtag_analysis;
-    }
+    const result = await postJson('/analyze', { data: batch });
+    allResults.push(...result.data);
+    dbError = result.db_error || dbError;
 
     const completed = Math.min(i + batch.length, combinedData.length);
     const percent = (completed / combinedData.length) * 100;
@@ -2197,6 +1485,8 @@ async function runAnalysis() {
     }
 
   
+      // Each batch only knows its own hashtags, so count them over all results
+      const hashtagSummary = (await postJson('/trends', { data: allResults })).trends;
       appState.analysisResults = allResults;
       appState.hashtagAnalysis = hashtagSummary;
   
@@ -2205,6 +1495,11 @@ async function runAnalysis() {
   
       updateStatus("Analysis complete.");
       showToast("Analysis completed successfully", "success");
+      setResultButtons(true);
+      if (dbError) {
+        showToast(dbError, "warning");
+        logMessage(dbError, "warning");
+      }
   
       progressText.textContent = "Analysis complete.";
       progressBar.style.width = "100%";
@@ -2214,6 +1509,8 @@ async function runAnalysis() {
   
     } catch (error) {
       console.error("Analysis error:", error);
+      logMessage(`Analysis failed: ${error.message}`, "error");
+      document.getElementById("analysis-progress-container").style.display = "none";
       updateStatus("Analysis failed.");
       showToast("Analysis failed: " + error.message, "error");
     }
@@ -2289,21 +1586,21 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
                     },
                     {
                         label: "Avg Likes",
-                        data: topTags.map(h => h.avg_likes || 0),
+                        data: topTags.map(h => h.engagement?.avg_likes || 0),
                         backgroundColor: "rgba(40, 167, 69, 0.8)",
                         borderColor: "#1c7430",
                         borderWidth: 1
                     },
                     {
                         label: "Avg Retweets",
-                        data: topTags.map(h => h.avg_retweets || 0),
+                        data: topTags.map(h => h.engagement?.avg_retweets || 0),
                         backgroundColor: "rgba(255, 193, 7, 0.8)",
                         borderColor: "#e0a800",
                         borderWidth: 1
                     },
                     {
                         label: "Avg Replies",
-                        data: topTags.map(h => h.avg_replies || 0),
+                        data: topTags.map(h => h.engagement?.avg_replies || 0),
                         backgroundColor: "rgba(220, 53, 69, 0.8)",
                         borderColor: "#bd2130",
                         borderWidth: 1
@@ -2331,13 +1628,11 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
                 },
                 scales: {
                     x: {
-                        stacked: true,
                         ticks: { maxRotation: 45, minRotation: 30 },
                         grid: { display: false }
                     },
                     y: {
                         beginAtZero: true,
-                        stacked: false,
                         grid: { color: "#ddd" }
                     }
                 },
@@ -2402,709 +1697,59 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
     }
 }
 
-// Function to handle data import and ensure analysis runs properly afterward
-function handleDataImport(importedData) {
-    try {
-        appState.twitterData = [];
-        appState.instagramData = [];
-
-        let newTwitterCount = 0;
-        let newInstagramCount = 0;
-
-        // Normalize Twitter
-        if (Array.isArray(importedData.twitter)) {
-            importedData.twitter.forEach(item => {
-                if (item.tweet_text && typeof item.tweet_text === "string") {
-                    appState.twitterData.push({
-                        id: item.id || crypto.randomUUID(),
-                        original_text: item.tweet_text,
-                        cleaned_text: item.tweet_text,
-                        text: item.tweet_text,
-                        timestamp: item.date_time || new Date().toISOString(),
-                        username: item.username || "unknown",
-                        hashtags: item.tweet_text.match(/#\w+/g) || [],
-                        tweet_like_count: item.tweet_like_count || 0,
-                        tweet_retweet_count: item.tweet_retweet_count || 0,
-                        tweet_reply_count: item.tweet_reply_count || 0,
-                        platform: "twitter"
-                    });
-                    newTwitterCount++;
-                }
-            });
-        }
-
-        // Normalize Instagram
-        if (Array.isArray(importedData.instagram)) {
-            importedData.instagram.forEach(item => {
-                if (item.caption && typeof item.caption === "string") {
-                    appState.instagramData.push({
-                        id: item.id,
-                        original_text: item.caption,
-                        cleaned_text: item.caption,
-                        caption: item.caption,
-                        timestamp: item.timestamp || new Date().toISOString(),
-                        username: item.ownerUsername || "unknown",
-                        hashtags: item.hashtags || [],
-                        platform: "instagram"
-                    });
-                    newInstagramCount++;
-                }
-            });
-        }
-
-        logMessage(`Data imported: ${newTwitterCount} Twitter, ${newInstagramCount} Instagram records added`, 'info');
-
-        updateDataCounts();
-
-        const analysisTab = document.querySelector('[data-tab="analysis"]');
-        if (analysisTab) {
-            analysisTab.click();
-            logMessage("Auto-navigated to analysis tab after import", "info");
-        }
-
-        setTimeout(() => {
-            if (appState.twitterData.length + appState.instagramData.length > 0) {
-                logMessage("Auto-running analysis after import.", "info");
-                runAnalysis();
-            }
-        }, 1000);
-
-    } catch (error) {
-        console.error('Data import error:', error);
-        showToast(`Data import error: ${error.message}`, 'error');
-        logMessage(`Data import failed: ${error.message}`, 'error');
-    }
+// Chart as PNG. A chart in a closed tab has no size, so draw a copy on its own canvas.
+function chartImage(chart) {
+    const canvas = document.createElement('canvas');
+    canvas.width = 900;
+    canvas.height = 500;
+    const { type, data, options } = chart.config;
+    const copy = new Chart(canvas, { type, data, options: { ...options, responsive: false, animation: false } });
+    const image = copy.toBase64Image();
+    copy.destroy();
+    return image;
 }
 
-
-
-// Add this function to check the validity of imported data
-function validateImportedData(data) {
-    // Check if data is an object
-    if (typeof data !== 'object' || data === null) {
-        console.error('Invalid data format: not an object');
-        return false;
-    }
-    
-    // Check Twitter data
-    if (data.twitter) {
-        if (!Array.isArray(data.twitter)) {
-            console.error('Invalid Twitter data: not an array');
-            return false;
-        }
-        
-        // Check a sample of Twitter data if available
-        if (data.twitter.length > 0) {
-            const sample = data.twitter[0];
-            if (typeof sample !== 'object' || sample === null) {
-                console.error('Invalid Twitter data item format');
-                return false;
-            }
-        }
-    }
-    
-    // Check Instagram data
-    if (data.instagram) {
-        if (!Array.isArray(data.instagram)) {
-            console.error('Invalid Instagram data: not an array');
-            return false;
-        }
-        
-        // Check a sample of Instagram data if available
-        if (data.instagram.length > 0) {
-            const sample = data.instagram[0];
-            if (typeof sample !== 'object' || sample === null) {
-                console.error('Invalid Instagram data item format');
-                return false;
-            }
-        }
-    }
-    
-    return true;
-}
-
-// Import data function update - to ensure data is properly loaded
-async function importDataFromFile(filePath) {
-    try {
-        const fileContent = await fs.promises.readFile(filePath, 'utf8');
-        let importedData;
-        
-        try {
-            importedData = JSON.parse(fileContent);
-        } catch (parseError) {
-            console.error('Error parsing JSON file:', parseError);
-            showToast('Error parsing file. Make sure it contains valid JSON data.', 'error');
-            logMessage(`Failed to parse file: ${filePath}`, 'error');
-            return;
-        }
-        
-        // Validate the imported data
-        if (!validateImportedData(importedData)) {
-            showToast('Invalid data format. Please check the file structure.', 'error');
-            logMessage(`Invalid data format in file: ${filePath}`, 'error');
-            return;
-        }
-        
-        // Clear existing data
-        logMessage('Cleared existing data before import', 'info');
-        
-        // Process the imported data
-        handleDataImport(importedData);
-        
-        // Update import status
-        updateStatus(`Imported data from ${path.basename(filePath)}`);
-        showToast('Data imported successfully', 'success');
-    } catch (error) {
-        console.error('File import error:', error);
-        showToast(`Failed to import file: ${error.message}`, 'error');
-        logMessage(`File import failed: ${error.message}`, 'error');
-    }
-}
-
-// Combined generateReport function that incorporates both approaches
-async function generateReport() {
-    try {
-        if (!appState.analysisResults) {
-            showToast('No analysis results available', 'error');
-            logMessage('Report generation failed: No analysis results available', 'error');
-            return;
-        }
-        
-        updateStatus('Generating report...');
-        setProgress(10);
-        logMessage('Starting report generation...', 'info');
-        
-        // First try to get a save path from main process (from your original code)
-        let savePath;
-        let useBackendPath = false;
-        
-        try {
-            savePath = await ipcRenderer.invoke('open-save-dialog', {
-                title: 'Generate Report',
-                defaultPath: path.join(appState.outputDirectory, 'comprehensive_report.pdf'),
-                filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-            });
-            
-            if (!savePath) {
-                // If user cancels the save dialog, use backend path instead
-                useBackendPath = true;
-                logMessage('Save dialog cancelled, using backend path instead', 'info');
-            }
-        } catch (error) {
-            // If we can't get a save path (e.g., if ipcRenderer isn't available),
-            // fall back to letting the backend choose the path
-            useBackendPath = true;
-            logMessage('Could not access save dialog, using backend path instead', 'info');
-        }
-        
-        // Determine which API endpoint and payload to use
-        const apiEndpoint = useBackendPath ? '/generate_report' : '/generate-report';
-        let requestBody;
-        
-        if (useBackendPath) {
-            // Use the approach from the pasted code
-            requestBody = {
-                analysis_results: appState.analysisResults,
-                report_type: 'comprehensive',
-                include_visualizations: true
-            };
-        } else {
-            // Use the approach from your original code
-            requestBody = {
-                analysis_results: appState.analysisResults,
-                twitter_data: appState.twitterData,
-                instagram_data: appState.instagramData,
-                method: analysisMethodEl.value,
-                language: languageEl.value,
-                exclude_retweets: excludeRetweetsEl.checked,
-                exclude_replies: excludeRepliesEl.checked,
-                output_path: savePath
-            };
-        }
-        
-        // Call the Flask API to generate report
-        const response = await fetch(`${SERVER_URL}${apiEndpoint}`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify(requestBody),
-        });
-        
-        setProgress(70);
-        
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.error || 'Report generation failed');
-        }
-        
-        const result = await response.json();
-        console.log('Report generation result:', result);
-        
-        if (useBackendPath) {
-            // Store the generated report and display it (from pasted code)
-            appState.generatedReport = result.report;
-            displayReport(result.report);
-            
-            showToast('Report generated successfully', 'success');
-            logMessage('Report generation completed', 'info');
-        } else {
-            // Original approach - open the file that was saved
-            showToast('Report generated successfully', 'success');
-            logMessage(`Comprehensive report generated at ${savePath}`, 'info');
-            
-            // Open the file
-            ipcRenderer.send('open-file', savePath);
-        }
-        
-        updateStatus('Report generated');
-        setProgress(100);
-        
-        // Reset progress after a delay
-        setTimeout(() => setProgress(0), 1000);
-    } catch (error) {
-        console.error('Report generation error:', error);
-        showToast(`Report generation failed: ${error.message}`, 'error');
-        logMessage(`Report generation failed: ${error.message}`, 'error');
-        updateStatus('Report generation failed');
-        setProgress(0);
-    }
-}
-
-// Function to display the generated report (from pasted code)
-function displayReport(reportData) {
-    // Find the report container element
-    const reportContainer = document.getElementById('report-container') || 
-                           document.querySelector('.report-container');
-                           
-    if (!reportContainer) {
-        console.error('Report container not found');
+// Save the summary, optionally with the charts, as a PDF
+async function savePdf(fileName, includeCharts) {
+    if (!appState.analysisResults) {
+        showToast('No analysis results available', 'error');
         return;
     }
-    
-    // Navigate to the report tab if it exists
-    const reportTabButton = document.querySelector('[data-tab="report"]') || 
-                           document.querySelector('[data-tab="report-tab"]');
-    
-    if (reportTabButton) {
-        reportTabButton.click();
-        logMessage('Navigated to report tab', 'info');
-    }
-    
-    // Populate the report container with the report content
-    reportContainer.innerHTML = reportData.html || '';
-    
-    // If the report has sections that need to be shown/hidden with toggles
-    const toggleButtons = reportContainer.querySelectorAll('.toggle-section');
-    toggleButtons.forEach(button => {
-        button.addEventListener('click', () => {
-            const targetId = button.getAttribute('data-target');
-            const targetElement = document.getElementById(targetId);
-            
-            if (targetElement) {
-                const isVisible = targetElement.style.display !== 'none';
-                targetElement.style.display = isVisible ? 'none' : 'block';
-                button.textContent = isVisible ? 'Show section' : 'Hide section';
-            }
+    try {
+        updateStatus('Preparing PDF...');
+        const charts = includeCharts ? [sentimentChart, hashtagChart, platformChart].filter(Boolean) : [];
+        const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>
+            body { font-family: 'Segoe UI', sans-serif; }
+            h1 { text-align: center; font-size: 22px; }
+            .stat-label { display: block; }
+            .card-section, .result-item, .tag-card, img { break-inside: avoid; }
+            img { display: block; max-width: 100%; max-height: 420px; margin: 20px auto; }
+            </style></head><body><h1>📊 Sentiment Analysis Report</h1>
+            ${analysisSummaryEl.innerHTML}
+            ${charts.map(chart => `<img src="${chartImage(chart)}">`).join('')}
+            </body></html>`;
+        const savePath = await ipcRenderer.invoke('export-pdf', {
+            html,
+            defaultPath: path.join(appState.outputDirectory, fileName)
         });
-    });
-    
-    // If there are downloadable versions, enable buttons
-    if (reportData.pdf_path) {
-        const downloadPdfButton = document.getElementById('download-pdf-btn');
-        if (downloadPdfButton) {
-            downloadPdfButton.disabled = false;
-            downloadPdfButton.onclick = () => {
-                ipcRenderer.invoke('open-external', reportData.pdf_path);
-            };
+        if (!savePath) {
+            updateStatus('Export cancelled');
+            return;
         }
-    }
-    
-    if (reportData.docx_path) {
-        const downloadDocxButton = document.getElementById('download-docx-btn');
-        if (downloadDocxButton) {
-            downloadDocxButton.disabled = false;
-            downloadDocxButton.onclick = () => {
-                ipcRenderer.invoke('open-external', reportData.docx_path);
-            };
-        }
+        showToast('PDF exported successfully', 'success');
+        logMessage(`PDF exported to ${savePath}`, 'info');
+        updateStatus('PDF exported');
+    } catch (error) {
+        showToast(`PDF export failed: ${error.message}`, 'error');
+        logMessage(`PDF export failed: ${error.message}`, 'error');
+        updateStatus('Export failed');
     }
 }
 
-// Add event listener for the generate report button
-document.addEventListener('DOMContentLoaded', () => {
-    const generateReportBtn = document.getElementById('generate-report-btn');
-    if (generateReportBtn) {
-        generateReportBtn.addEventListener('click', generateReport);
-    }
-});
-
-// Add this test function to your frontend
-async function testServerConnection() {
-    try {
-      const response = await fetch('http://localhost:5000/', {
-        method: 'GET',
-        headers: { 'Accept': 'application/json' }
-      });
-      console.log("Server response:", await response.text());
-    } catch (error) {
-      console.error("Server connection test failed:", error);
-    }
-  }
-  
-  // Call it when your app starts
-  testServerConnection();
-
-  async function analyzeBatch(data) {
-    try {
-        const response = await fetch('http://localhost:5000/analyze', {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'Accept': 'application/json'
-            },
-            body: JSON.stringify({ data }),
-            timeout: 30000 // 30 second timeout
-        });
-
-        if (!response.ok) {
-            throw new Error(`HTTP error! status: ${response.status}`);
-        }
-        return await response.json();
-    } catch (error) {
-        console.error('Analysis failed:', error);
-        // Return a valid empty structure to prevent UI crashes
-        return {
-            sentiment_distribution: { positive: 0, neutral: 0, negative: 0 },
-            platform_distribution: {},
-            hashtag_analysis: { top_hashtags: [] },
-            error: error.message
-        };
-    }
-}
+const exportAsPdf = () => savePdf('Analysis_Report.pdf', false);
+const generateReport = () => savePdf('comprehensive_report.pdf', true);
 
 // Display analysis summary function (from your code)
-
-function displayAnalysisSummary(results) {
-    const container = document.getElementById('analysis-summary');
-    if (!container) return;
-
-    console.log('[DEBUG] Raw results for display:', results);
-
-    if (!results || !results.data || results.data.length === 0) {
-        container.innerHTML = '<div class="error">No analysis data available</div>';
-        return;
-    }
-
-    // More robust sentiment counting
-    const counts = { positive: 0, negative: 0, neutral: 0 };
-    results.data.forEach(item => {
-        const sentiment = String(item.sentiment || '').toLowerCase();
-        if (sentiment.includes('positive')) counts.positive++;
-        else if (sentiment.includes('negative')) counts.negative++;
-        else counts.neutral++;
-    });
-
-    const total = results.data.length;
-    console.log('[DEBUG] Calculated counts:', counts, 'Total:', total);
-
-    container.innerHTML = `
-        <div class="analysis-report">
-            <h2>Analysis Report</h2>
-            <p>Total posts analyzed: ${total}</p>
-            
-            <div class="sentiment-cards">
-                <div class="card positive">
-                    <h3>Positive</h3>
-                    <div class="count">${counts.positive}</div>
-                    <div class="percentage">${total > 0 ? ((counts.positive/total)*100).toFixed(1) : 0}%</div>
-                </div>
-                
-                <div class="card neutral">
-                    <h3>Neutral</h3>
-                    <div class="count">${counts.neutral}</div>
-                    <div class="percentage">${total > 0 ? ((counts.neutral/total)*100).toFixed(1) : 0}%</div>
-                </div>
-                
-                <div class="card negative">
-                    <h3>Negative</h3>
-                    <div class="count">${counts.negative}</div>
-                    <div class="percentage">${total > 0 ? ((counts.negative/total)*100).toFixed(1) : 0}%</div>
-                </div>
-            </div>
-            
-            ${total === 0 ? '<p class="warning">No valid posts were analyzed</p>' : ''}
-        </div>
-    `;
-}
-
-// Helper functions
-function getTopHashtags(data) {
-    const hashtagCounts = {};
-    
-    data.forEach(post => {
-        const text = post.text || post.caption || '';
-        const hashtags = text.match(/#\w+/g) || [];
-        
-        hashtags.forEach(tag => {
-            const cleanTag = tag.toLowerCase();
-            hashtagCounts[cleanTag] = (hashtagCounts[cleanTag] || 0) + 1;
-        });
-    });
-    
-    return Object.entries(hashtagCounts)
-        .map(([tag, count]) => ({ tag: tag.replace('#', ''), count }))
-        .sort((a, b) => b.count - a.count);
-}
-
-function getSamplePosts(data) {
-    // Get 3 sample posts from each sentiment
-    const samples = [];
-    const sentiments = ['Positive', 'Neutral', 'Negative'];
-    
-    sentiments.forEach(sentiment => {
-        const filtered = data.filter(d => d.sentiment === sentiment);
-        samples.push(...filtered.slice(0, 3));
-    });
-    
-    return samples.sort(() => Math.random() - 0.5).slice(0, 5);
-}
-
-// Helper functions that would be defined elsewhere in your JS code
-function getAnalysisSummary(trendReport) {
-    // Implementation would mirror the Python version
-    // This is a placeholder - you would need to implement this
-    return {
-        sentiment: {
-            positive: trendReport.sentiment_distribution?.Positive || 0,
-            neutral: trendReport.sentiment_distribution?.Neutral || 0,
-            negative: trendReport.sentiment_distribution?.Negative || 0
-        },
-        platforms: trendReport.platform_distribution || {},
-        hashtags: {
-            total: trendReport.hashtag_analysis?.total_hashtags || 0,
-            unique: trendReport.hashtag_analysis?.unique_hashtags || 0,
-            top_hashtags: trendReport.hashtag_analysis?.top_hashtags || []
-        },
-        engagement: {
-            likes: trendReport.engagement_metrics?.total_likes || 0,
-            retweets: trendReport.engagement_metrics?.total_retweets || 0,
-            replies: trendReport.engagement_metrics?.total_replies || 0,
-            comments: trendReport.engagement_metrics?.total_comments || 0
-        },
-        time_analysis: {
-            interval: trendReport.time_analysis?.interval || 'day',
-            peak_activity: ['N/A', {total_items: 0}]
-        }
-    };
-}
-
-function getInsights(trendReport) {
-    // Implementation would mirror the Python version
-    // This is a placeholder - you would need to implement this
-    return [
-        "Sample insight 1: Positive sentiment dominates the conversation",
-        "Sample insight 2: Twitter has higher engagement than Instagram",
-        "Sample insight 3: #TrendingTopic was the most popular hashtag"
-    ];
-}
-
-function getSampleResults(data) {
-    if (!data || data.length === 0) return '<p>No results to display</p>';
-    
-    const samples = data.slice(0, 3); // Show first 3 results
-    return samples.map(item => `
-        <div class="result-item">
-            <p><strong>Text:</strong> ${item.cleaned_text || item.text || ''}</p>
-            <p><strong>Sentiment:</strong> 
-                <span class="sentiment-${item.sentiment?.toLowerCase() || 'neutral'}">
-                    ${item.sentiment || 'Unknown'}
-                </span>
-            </p>
-        </div>
-    `).join('');
-}
-
-// Create data visualizations
-function createVisualizations(results) {
-    clearVisualizations();
-
-    // Add validation at the start
-    if (!results || !results.data) {
-        console.error('Invalid analysis results:', results);
-        showToast('No valid analysis data available', 'error');
-        return;
-    }
-
-    const data = results.data; // Define data from results
-
-    // Rest of your visualization code...
-    const sentimentData = results.sentiment_distribution || {
-        positive: data.filter(d => d.sentiment === 'Positive').length,
-        neutral: data.filter(d => d.sentiment === 'Neutral').length,
-        negative: data.filter(d => d.sentiment === 'Negative').length
-    };
-
-    const total = data.length;
-    const positivePercent = ((sentimentData.positive / total) * 100).toFixed(1);
-    const neutralPercent = ((sentimentData.neutral / total) * 100).toFixed(1);
-    const negativePercent = ((sentimentData.negative / total) * 100).toFixed(1);
-
-    // Calculate sentiment distribution if not provided
-    if (!results.sentiment_distribution) {
-        const data = results.data;
-        results.sentiment_distribution = {
-            positive: data.filter(d => d.sentiment === 'Positive').length,
-            neutral: data.filter(d => d.sentiment === 'Neutral').length,
-            negative: data.filter(d => d.sentiment === 'Negative').length
-        };
-    }
-    
-   // 1. Enhanced Sentiment Chart
-   if (sentimentChartEl) {
-    const ctx = sentimentChartEl.getContext('2d');
-    sentimentChart = new Chart(ctx, {
-        type: 'doughnut',
-        data: {
-            labels: [
-                `Positive (${positivePercent}%)`, 
-                `Neutral (${neutralPercent}%)`, 
-                `Negative (${negativePercent}%)`
-            ],
-            datasets: [{
-                data: [sentimentData.positive, sentimentData.neutral, sentimentData.negative],
-                backgroundColor: ['#4CAF50', '#FFC107', '#F44336'],
-                borderWidth: 1
-            }]
-        },
-        options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: {
-                title: {
-                    display: true,
-                    text: 'Sentiment Distribution',
-                    font: { size: 16 }
-                },
-                legend: {
-                    position: 'right',
-                    labels: {
-                        font: { size: 12 },
-                        padding: 20
-                    }
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            return `${context.label}: ${context.raw} posts`;
-                        }
-                    }
-                }
-            },
-            cutout: '65%'
-        }
-    });
-}
-
-// 2. Time Series Chart (if date data exists)
-const timeData = analyzePostingTimes(data);
-if (timeData && document.getElementById('timeline-chart')) {
-    const timeCtx = document.getElementById('timeline-chart').getContext('2d');
-    new Chart(timeCtx, {
-        type: 'line',
-        data: {
-            labels: timeData.labels,
-            datasets: [{
-                label: 'Posts Over Time',
-                data: timeData.values,
-                borderColor: '#4285F4',
-                backgroundColor: 'rgba(66, 133, 244, 0.1)',
-                fill: true,
-                tension: 0.3
-            }]
-        },
-        options: {
-            responsive: true,
-            plugins: {
-                title: {
-                    display: true,
-                    text: 'Posting Activity Timeline'
-                }
-            },
-            scales: {
-                x: {
-                    title: { display: true, text: 'Date' }
-                },
-                y: {
-                    title: { display: true, text: 'Number of Posts' },
-                    beginAtZero: true
-                }
-            }
-        }
-    });
-}
-
-// 3. Platform Comparison Chart
-if (platformChartEl) {
-    const platformData = {
-        twitter: data.filter(d => d.platform === 'twitter').length,
-        instagram: data.filter(d => d.platform === 'instagram').length
-    };
-    
-    const platformCtx = platformChartEl.getContext('2d');
-    platformChart = new Chart(platformCtx, {
-        type: 'bar',
-        data: {
-            labels: ['Twitter', 'Instagram'],
-            datasets: [{
-                label: 'Number of Posts',
-                data: [platformData.twitter, platformData.instagram],
-                backgroundColor: ['#1DA1F2', '#E1306C'],
-                borderWidth: 1
-            }]
-        },
-        options: {
-            responsive: true,
-            plugins: {
-                title: {
-                    display: true,
-                    text: 'Platform Comparison'
-                },
-                tooltip: {
-                    callbacks: {
-                        label: function(context) {
-                            return `${context.dataset.label}: ${context.raw}`;
-                        }
-                    }
-                }
-            },
-            scales: {
-                y: {
-                    beginAtZero: true
-                }
-            }
-        }
-    });
-}
-}
-
-function analyzePostingTimes(data) {
-// Group posts by date (simplified example)
-const dateCounts = {};
-data.forEach(post => {
-    if (post.created_at) {
-        const date = post.created_at.split('T')[0]; // Extract date part
-        dateCounts[date] = (dateCounts[date] || 0) + 1;
-    }
-});
-
-const sortedDates = Object.keys(dateCounts).sort();
-return {
-    labels: sortedDates,
-    values: sortedDates.map(date => dateCounts[date])
-};
-}
-
 
 // Clear visualizations
 function clearVisualizations() {
@@ -3127,266 +1772,10 @@ function clearVisualizations() {
 // Refresh visualizations
 function refreshVisualizations() {
     if (appState.analysisResults) {
-        createVisualizations(appState.analysisResults);
+        renderVisualizationGraphs(appState.analysisResults, appState.hashtagAnalysis);
         showToast('Visualizations refreshed', 'info');
     } else {
         showToast('No analysis results available', 'error');
-    }
-}
-
-// Export as PDF
-async function exportAsPdf() {
-    const container = document.getElementById('analysis-summary');
-    if (!container) {
-        showToast('Analysis summary not found', 'error');
-        return;
-    }
-    try {
-        updateStatus('Preparing PDF export...');
-        setProgress(30);
-        
-        // Calculate A4 dimensions and margins
-        // A4 is 210mm × 297mm
-        // Using a consistent margin of 20mm on all sides
-        const marginSize = 20; // in mm
-        const pageWidth = 210; // A4 width in mm
-        const contentWidth = pageWidth - (marginSize * 2); // Content width in mm
-        const contentWidthPx = Math.floor(contentWidth * 3.78); // Convert to px (approx 3.78px per mm)
-        
-        // Clone and prepare content
-        const clone = container.cloneNode(true);
-        
-        // Create a container with exact dimensions matching A4 page with margins
-        const wrapper = document.createElement('div');
-        wrapper.style.width = `${contentWidthPx}px`;
-        wrapper.style.padding = '0';
-        wrapper.style.margin = '0';
-        wrapper.style.background = '#ffffff';
-        wrapper.style.color = '#000000';
-        wrapper.style.fontFamily = 'Arial, sans-serif';
-        wrapper.style.boxSizing = 'border-box';
-        
-        // Add heading
-        const heading = document.createElement('h1');
-        heading.textContent = '📊 Sentiment Analysis Report';
-        heading.style.textAlign = 'center';
-        heading.style.marginBottom = '25px';
-        heading.style.fontSize = '22px';
-        heading.style.color = '#333';
-        heading.style.width = '100%';
-        wrapper.appendChild(heading);
-        
-        // Fix all elements to respect the wrapper width
-        const allElements = clone.querySelectorAll('*');
-        allElements.forEach(el => {
-            el.style.maxWidth = '100%';
-            el.style.boxSizing = 'border-box';
-            
-            // Handle tables specifically
-            if (el.tagName === 'TABLE') {
-                el.style.width = '100%';
-                el.style.tableLayout = 'fixed';
-                el.style.wordBreak = 'break-word';
-            }
-            
-            // Remove specific margin settings that could interfere
-            if (window.getComputedStyle(el).marginLeft !== window.getComputedStyle(el).marginRight) {
-                el.style.marginLeft = 'auto';
-                el.style.marginRight = 'auto';
-            }
-        });
-        
-        wrapper.appendChild(clone);
-        
-        // Add to invisible DOM for rendering
-        const ghost = document.createElement('div');
-        ghost.style.position = 'fixed';
-        ghost.style.left = '-9999px';
-        ghost.style.top = '0';
-        ghost.appendChild(wrapper);
-        document.body.appendChild(ghost);
-        
-        // Force layout calculations
-        ghost.offsetHeight;
-        
-        setProgress(50);
-        
-        // Configure html2pdf with exact margin settings
-        const options = {
-            margin: marginSize, // Equal margin on all sides in mm
-            filename: 'Analysis_Report.pdf',
-            image: { type: 'jpeg', quality: 1 },
-            html2canvas: {
-                scale: 2,
-                useCORS: true,
-                allowTaint: true,
-                scrollX: 0,
-                scrollY: 0,
-                logging: false,
-                letterRendering: true,
-                width: contentWidthPx
-            },
-            jsPDF: {
-                unit: 'mm',
-                format: 'a4',
-                orientation: 'portrait',
-                precision: 16 // Higher precision for calculations
-            },
-            pagebreak: {
-                mode: ['avoid-all', 'css', 'legacy'],
-                before: '.page-break-before',
-                after: '.page-break-after'
-            }
-        };
-        
-        setProgress(70);
-        
-        // Generate and save PDF with precisely controlled margins
-        await html2pdf().set(options).from(wrapper).save();
-        
-        // Clean up
-        document.body.removeChild(ghost);
-        
-        showToast('PDF exported successfully', 'success');
-        updateStatus('PDF exported');
-        setProgress(100);
-        setTimeout(() => setProgress(0), 1000);
-    } catch (error) {
-        console.error('PDF export error:', error);
-        showToast('Failed to export PDF', 'error');
-        updateStatus('Export failed');
-        setProgress(0);
-    }
-}
-
-
-
-
-// Export as HTML
-async function exportAsHtml() {
-    try {
-        if (!appState.analysisResults) {
-            showToast('No analysis results available', 'error');
-            return;
-        }
-        
-        updateStatus('Exporting as HTML...');
-        setProgress(30);
-        
-        // Get save path from main process
-        const savePath = await ipcRenderer.invoke('open-save-dialog', {
-            title: 'Export as HTML',
-            defaultPath: path.join(appState.outputDirectory, 'sentiment_analysis_report.html'),
-            filters: [{ name: 'HTML Files', extensions: ['html'] }]
-        });
-        
-        if (!savePath) {
-            updateStatus('Export cancelled');
-            setProgress(0);
-            return;
-        }
-        
-        // Call the Flask API to generate HTML
-        const response = await fetch(`${SERVER_URL}/export-html`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                analysis_results: appState.analysisResults,
-                twitter_count: appState.twitterData.length,
-                instagram_count: appState.instagramData.length,
-                method: analysisMethodEl.value,
-                output_path: savePath
-            }),
-        });
-        
-        setProgress(70);
-        
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.error || 'HTML export failed');
-        }
-        
-        showToast('HTML exported successfully', 'success');
-        logMessage(`HTML exported to ${savePath}`, 'info');
-        updateStatus('HTML exported successfully');
-        setProgress(100);
-        
-        // Open the file
-        ipcRenderer.send('open-file', savePath);
-        
-        // Reset progress after a delay
-        setTimeout(() => setProgress(0), 1000);
-    } catch (error) {
-        showToast(`HTML export failed: ${error.message}`, 'error');
-        logMessage(`HTML export failed: ${error.message}`, 'error');
-        updateStatus('HTML export failed');
-        setProgress(0);
-    }
-}
-
-// Export as Excel
-async function exportAsExcel() {
-    try {
-        if (!appState.analysisResults) {
-            showToast('No analysis results available', 'error');
-            return;
-        }
-        
-        updateStatus('Exporting as Excel...');
-        setProgress(30);
-        
-        // Get save path from main process
-        const savePath = await ipcRenderer.invoke('open-save-dialog', {
-            title: 'Export as Excel',
-            defaultPath: path.join(appState.outputDirectory, 'sentiment_analysis_report.xlsx'),
-            filters: [{ name: 'Excel Files', extensions: ['xlsx'] }]
-        });
-        
-        if (!savePath) {
-            updateStatus('Export cancelled');
-            setProgress(0);
-            return;
-        }
-        
-        // Call the Flask API to generate Excel
-        const response = await fetch(`${SERVER_URL}/export-excel`, {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-            },
-            body: JSON.stringify({
-                analysis_results: appState.analysisResults,
-                twitter_data: appState.twitterData,
-                instagram_data: appState.instagramData,
-                method: analysisMethodEl.value,
-                output_path: savePath
-            }),
-        });
-        
-        setProgress(70);
-        
-        if (!response.ok) {
-            const errorData = await response.json();
-            throw new Error(errorData.error || 'Excel export failed');
-        }
-        
-        showToast('Excel exported successfully', 'success');
-        logMessage(`Excel exported to ${savePath}`, 'info');
-        updateStatus('Excel exported successfully');
-        setProgress(100);
-        
-        // Open the file
-        ipcRenderer.send('open-file', savePath);
-        
-        // Reset progress after a delay
-        setTimeout(() => setProgress(0), 1000);
-    } catch (error) {
-        showToast(`Excel export failed: ${error.message}`, 'error');
-        logMessage(`Excel export failed: ${error.message}`, 'error');
-        updateStatus('Excel export failed');
-        setProgress(0);
     }
 }
 
@@ -3417,19 +1806,19 @@ async function exportImages() {
         
         // Export sentiment chart
         if (sentimentChart) {
-            const sentimentDataUrl = sentimentChart.toBase64Image();
+            const sentimentDataUrl = chartImage(sentimentChart);
             await ipcRenderer.invoke('save-image', path.join(dirPath, 'sentiment_chart.png'), sentimentDataUrl);
         }
         
         // Export hashtag chart
         if (hashtagChart) {
-            const hashtagDataUrl = hashtagChart.toBase64Image();
+            const hashtagDataUrl = chartImage(hashtagChart);
             await ipcRenderer.invoke('save-image', path.join(dirPath, 'hashtag_chart.png'), hashtagDataUrl);
         }
         
         // Export platform chart
         if (platformChart) {
-            const platformDataUrl = platformChart.toBase64Image();
+            const platformDataUrl = chartImage(platformChart);
             await ipcRenderer.invoke('save-image', path.join(dirPath, 'platform_chart.png'), platformDataUrl);
         }
         
@@ -3483,48 +1872,19 @@ function setProgress(value) {
     }
 }
 
-// Add spinner to buttons
-function showButtonLoading(button) {
-    if (!button) return;
-    button.disabled = true;
-    button.classList.add('loading');
+async function waitForServer() {
+    await checkServerStatus();
+    if (appState.serverStatus !== 'connected') setTimeout(waitForServer, 3000);
 }
 
-function hideButtonLoading(button) {
-    if (!button) return;
-    button.disabled = false;
-    button.classList.remove('loading');
-}
-
-// Blink connection status during checking
-function blinkStatusIndicator(indicator) {
-    if (!indicator) return;
-    indicator.classList.add('blinking');
-    setTimeout(() => indicator.classList.remove('blinking'), 3000);
-}
-
-// Retry server status if disconnected
-function autoRetryServerStatus() {
-    if (appState.serverStatus === 'disconnected' || appState.serverStatus === 'error') {
-        setTimeout(async () => {
-            await checkServerStatus();
-            autoRetryServerStatus();
-        }, 10000);
-    }
-}
-
-// Overriding checkServerStatus to integrate auto-retry
-// Add this near the top of your checkServerStatus function around line 194
+// Check Flask server status
 async function checkServerStatus() {
-    console.log('Checking server status at:', SERVER_URL);  // Add this log
     updateServerStatus('checking');
     try {
         const response = await fetch(`${SERVER_URL}/ping`, {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' }
         });
-        
-        console.log('Server response:', response.status, response.statusText);  // Add this log
         
         if (response.ok) {
             updateServerStatus('connected');
@@ -3536,14 +1896,13 @@ async function checkServerStatus() {
             logMessage('Flask server returned an error response', 'error');
         }
     } catch (error) {
-        console.error('Server connection error:', error);  // Add this log
         updateServerStatus('disconnected');
+        // Log only the change, not every retry
+        if (appState.serverStatus !== 'disconnected') {
+            logMessage('Waiting for the Flask server to start...', 'info');
+        }
         appState.serverStatus = 'disconnected';
-        logMessage(`Failed to connect to Flask server: ${error.message}`, 'error');
-        showToast('Cannot connect to the backend server. Make sure the server is running.', 'error');
     }
-    
-    appState.serverChecked = true;
 }
 
 // Minor toast fade-in
@@ -3555,7 +1914,7 @@ function showToast(message, type = 'info') {
     toast.innerHTML = `
         <div class="toast-content">
             <i class="fas ${type === 'success' ? 'fa-check-circle' : type === 'error' ? 'fa-exclamation-circle' : 'fa-info-circle'}"></i>
-            <span>${message}</span>
+            <span>${escapeHtml(message)}</span>
         </div>
         <button class="close-toast">&times;</button>
     `;

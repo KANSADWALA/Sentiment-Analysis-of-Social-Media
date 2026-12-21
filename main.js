@@ -1,7 +1,7 @@
 // File: main.js
 
 import pkg from 'electron';
-const { app, BrowserWindow, ipcMain, dialog } = pkg;
+const { app, BrowserWindow, ipcMain, dialog, shell } = pkg;
 import path from 'path';
 import fs from 'fs';
 import Store from 'electron-store';
@@ -30,11 +30,9 @@ function createWindow() {
     height: 800,
     minWidth: 800,
     minHeight: 600,
-    icon: path.join(__dirname, 'assets/icon.png'),
     webPreferences: {
       nodeIntegration: true,
       contextIsolation: false,
-      enableRemoteModule: true,
     },
   });
 
@@ -46,26 +44,22 @@ function createWindow() {
   }
 
   store.set('outputDirectory', outputDir);
+  mainWindow.on('closed', () => { mainWindow = null; });
 }
 
 // main.js
 function startPythonServer() {
-  const pythonPath = process.platform === 'win32' ? 'python' : 'python3';
-  const serverScript = path.join(__dirname, 'flask_server.py');
+  // The installed app carries its own Python server; in development use .venv, or python from PATH
+  const exe = process.platform === 'win32' ? '.exe' : '';
+  const venvPython = path.join(__dirname, '.venv', exe ? 'Scripts/python.exe' : 'bin/python');
+  const [command, args, cwd] = app.isPackaged
+    ? [path.join(process.resourcesPath, 'server', `flask_server${exe}`), [], store.get('outputDirectory')]
+    : [fs.existsSync(venvPython) ? venvPython : (exe ? 'python' : 'python3'),
+       [path.join(__dirname, 'flask_server.py')], __dirname];
 
-  // Add environment variables for better performance
-  const env = {
-    ...process.env,
-    OMP_NUM_THREADS: '1',  // Limit OpenMP threads
-    TF_NUM_INTEROP_THREADS: '1',  // TensorFlow threads
-    TF_NUM_INTRAOP_THREADS: '1'
-  };
-
-  const serverProcess = spawn(pythonPath, [serverScript], {
-    cwd: __dirname, // VERY IMPORTANT! Ensure working directory correct
-    shell: true,    // Important for cross-platform compatibility
-    env: env,      // Pass the environment variables
-  });
+  // No shell: kill() would stop only the shell and leave Python holding port 5000.
+  // The server reads .env from cwd.
+  const serverProcess = spawn(command, args, { cwd, windowsHide: true });
 
   // Add error handling
   serverProcess.on('error', (err) => {
@@ -84,16 +78,17 @@ function startPythonServer() {
     if (mainWindow) {
       mainWindow.webContents.send('log-message', `Python server: ${output}`, 'info');
     }
-    if (output.includes('Running on')) {
-      serverStarted = true;
-    }
   });
 
   serverProcess.stderr.on('data', (data) => {
     const error = data.toString();
-    console.error(`Python server error: ${error}`);
+    if (error.includes('Running on')) {
+      serverStarted = true;
+    }
+    // Python logs everything to stderr, so this is not always an error
+    console.error(`Python server: ${error}`);
     if (mainWindow) {
-      mainWindow.webContents.send('log-message', `Python server error: ${error}`, 'error');
+      mainWindow.webContents.send('log-message', `Python server: ${error}`, 'info');
     }
   });
 
@@ -101,6 +96,9 @@ function startPythonServer() {
     console.log(`Python server exited with code ${code}`);
     if (!serverStarted) {
       console.error('Python server failed to start.');
+      if (mainWindow) {
+        mainWindow.webContents.send('log-message', `Python server failed to start (exit code ${code})`, 'error');
+      }
     }
   });
 
@@ -163,25 +161,34 @@ ipcMain.handle('write-file', async (event, filePath, data) => {
 });
 
 
-ipcMain.handle('save-file', async (event, { defaultPath, data }) => {
-    try {
-        const { filePath, canceled } = await dialog.showSaveDialog({
-            defaultPath,
-            filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
-        });
+ipcMain.handle('show-folder-dialog', (event, options) =>
+  dialog.showOpenDialog(mainWindow, { ...options, properties: ['openDirectory', 'createDirectory'] }));
 
-        if (canceled || !filePath) {
-            return { success: false, message: 'Save canceled' };
-        }
+ipcMain.handle('save-image', (event, filePath, dataUrl) =>
+  fs.promises.writeFile(filePath, Buffer.from(dataUrl.split(',')[1], 'base64')));
 
-        fs.writeFileSync(filePath, data, 'binary');
-        return { success: true, filePath };
-    } catch (err) {
-        console.error('[Electron Main] Save File Error:', err);
-        return { success: false, message: err.message };
-    }
+ipcMain.on('open-file', (event, filePath) => shell.openPath(filePath));
+
+// Print an HTML string to PDF in a hidden window that has no Node access or scripts
+ipcMain.handle('export-pdf', async (event, { html, defaultPath }) => {
+  const { canceled, filePath } = await dialog.showSaveDialog(mainWindow, {
+    defaultPath,
+    filters: [{ name: 'PDF Files', extensions: ['pdf'] }]
+  });
+  if (canceled || !filePath) return null;
+
+  const tempFile = path.join(app.getPath('temp'), `sentiment-report-${Date.now()}.html`);
+  const win = new BrowserWindow({ show: false, webPreferences: { javascript: false } });
+  try {
+    await fs.promises.writeFile(tempFile, html, 'utf8');
+    await win.loadFile(tempFile);
+    await fs.promises.writeFile(filePath, await win.webContents.printToPDF({ pageSize: 'A4', printBackground: true }));
+    return filePath;
+  } finally {
+    win.destroy();
+    await fs.promises.rm(tempFile, { force: true });
+  }
 });
-
 
 ipcMain.handle('show-message-box', async (event, options) => {
   return await dialog.showMessageBox(mainWindow, options);

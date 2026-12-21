@@ -71,8 +71,6 @@ This application helps users collect social media data, analyze sentiment, proce
 
 <li><strong>Flask: </strong>Lightweight Python web framework to expose REST APIs for the frontend.</li>
 
-<li><strong>Flask-CORS: </strong>To allow communication between the Electron frontend and Flask backend.</li>
-
 <li><strong>MySQL: </strong>Storing the results of analyzed data, which is further used for visualization</li>
 
 </ul>
@@ -84,8 +82,6 @@ This application helps users collect social media data, analyze sentiment, proce
 <li><strong>Tweepy + X Internal API: </strong>To collect Tweets from X(Twitter) based on username.</li>
 
 <li><strong>Instaloader + Instagram Internal API: </strong>For collecting Instagram posts based on hashtags or post URLs.</li>
-
-<li><strong>NLTK: </strong>For text preprocessing (stopwords removal, cleaning).</li>
 
 <li><strong>Hugging Face Transformers: </strong>To use RoBERTa-based sentiment analysis models for text classification.</li>
 
@@ -104,4 +100,25 @@ This application helps users collect social media data, analyze sentiment, proce
 
 </ul>
 
+## 🚀 Setup
 
+Requires Python 3.11+, Node.js and, to store results, MySQL.
+
+```
+python -m venv .venv
+.venv\Scripts\pip install -r requirements.txt
+npm install
+copy .env.example .env
+npm start
+```
+
+Fill in `DB_PASSWORD` in `.env` and create the database once with `CREATE DATABASE sentiment_db;`.
+Without it the app still works, but results are not stored.
+The first start downloads the RoBERTa model (about 500 MB), so the server takes a few minutes to connect.
+
+Quick backend check: `.venv\Scripts\python tests\test_backend.py`
+
+The Dashboard tab needs the Power BI values in `.env` (an Azure app with access to the workspace).
+
+To build the Windows installer, run `npm run build`; the result is in `dist`. It includes Python, so other PCs
+do not need it installed. The installed app reads `.env` from `Documents\SocialMediaSentimentAnalyzer`.
