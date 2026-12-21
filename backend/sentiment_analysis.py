@@ -2,13 +2,14 @@ from transformers import AutoModelForSequenceClassification, AutoTokenizer
 import torch
 
 class RobertaSentimentAnalyzer:
-    """Sentiment analyzer using RoBERTa model."""
+    """Sentiment analyzer for posts in many languages (XLM-RoBERTa trained on tweets)."""
 
-    def __init__(self, model_name="cardiffnlp/twitter-roberta-base-sentiment", device=None):
+    def __init__(self, model_name="cardiffnlp/twitter-xlm-roberta-base-sentiment", device=None):
         """Initialize RoBERTa sentiment analyzer."""
         try:
             self.tokenizer = AutoTokenizer.from_pretrained(model_name)
-            self.model = AutoModelForSequenceClassification.from_pretrained(model_name)
+            self.model = AutoModelForSequenceClassification.from_pretrained(
+                model_name, use_safetensors=False)  # the only format it is published in; stops a second 1.1 GB download
 
             # Force CPU usage
             # self.device = torch.device("cpu")

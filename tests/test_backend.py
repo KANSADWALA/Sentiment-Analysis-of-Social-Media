@@ -42,6 +42,7 @@ items = pre.preprocess_social_media_data([
 assert [i["platform"] for i in items] == ["twitter", "twitter", "instagram", "twitter"]
 assert items[2]["hashtags"] == ["sun"] and items[2]["username"] == "amy"
 assert format_mysql_datetime(items[2]["timestamp"]) == "2025-04-23 07:24:18"
+assert pre.normalize_timestamp("2025-03-04T18:20:00+0000") == "2025-03-04 18:20:00"  # Facebook
 assert format_mysql_datetime(pre.normalize_timestamp("Mon Apr 06 22:19:45 PDT 2009")) == "2009-04-07 05:19:45"
 
 results = fake_analyzer().analyze_social_media_data(items, batch_size=2)

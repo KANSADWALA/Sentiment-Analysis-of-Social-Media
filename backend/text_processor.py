@@ -14,7 +14,7 @@ def first(item: Dict[str, Any], *keys, default=None):
 
 class TextPreprocessor:
     def clean_text(self, text: str) -> str:
-        """Prepare text the way cardiffnlp/twitter-roberta-base-sentiment was trained.
+        """Prepare text the way cardiffnlp/twitter-xlm-roberta-base-sentiment was trained.
 
         Case, punctuation, emojis and stopwords are kept on purpose: they carry
         sentiment. Removing stopwords turned "not good" into "good".
@@ -36,7 +36,8 @@ class TextPreprocessor:
             elif value.strip()[:1].isalpha():  # Twitter: 'Mon May 11 03:17:40 UTC 2009'
                 dt = parsedate_to_datetime(value)
             else:
-                dt = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
+                iso = re.sub(r'([+-]\d\d)(\d\d)$', r'\1:\2', value.strip().replace('Z', '+00:00'))  # Facebook: +0000
+                dt = datetime.fromisoformat(iso)
         except (AttributeError, TypeError, ValueError, OverflowError, OSError):
             return value if isinstance(value, str) else None
         if dt.tzinfo:
