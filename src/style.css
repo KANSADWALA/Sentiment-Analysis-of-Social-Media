@@ -578,6 +578,52 @@ input[type="checkbox"] {
     flex: 1;
 }
 
+.device-button {
+    border: 0;
+    background: none;
+    color: var(--primary-color);
+    font: inherit;
+    text-decoration: underline;
+    cursor: pointer;
+    margin-right: var(--spacing-md);
+}
+
+.device-button:disabled {
+    color: inherit;
+    text-decoration: none;
+    cursor: default;
+}
+
+.gpu-dialog {
+    margin: auto;
+    max-width: 520px;
+    padding: var(--spacing-lg);
+    border: 0;
+    border-radius: 8px;
+    box-shadow: 0 8px 32px rgba(0, 0, 0, 0.3);
+}
+
+.gpu-dialog::backdrop {
+    background: rgba(0, 0, 0, 0.4);
+}
+
+.gpu-dialog ul {
+    list-style: none;
+    margin: var(--spacing-md) 0;
+    padding: 0;
+}
+
+.gpu-dialog li {
+    margin-bottom: 8px;
+}
+
+.gpu-buttons {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: var(--spacing-md);
+}
+
 .progress-container {
     width: 150px;
     height: 8px;

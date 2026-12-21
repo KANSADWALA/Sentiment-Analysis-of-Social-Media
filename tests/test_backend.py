@@ -1,5 +1,6 @@
 """Quick checks without network, model download or MySQL. Run: python tests/test_backend.py"""
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import torch
 from backend.db_utils import format_mysql_datetime
+from backend import gpu
 from backend.sentiment_analysis import RobertaSentimentAnalyzer
 from backend.text_processor import TextPreprocessor
 from backend.trend_analysis import TrendAnalyzer
@@ -59,5 +61,43 @@ post, comment = pre.preprocess_social_media_data(
     [{"id": "p", "caption": "new", "comments": [{"id": 5, "text": "hate it"}, {"id": 6, "text": None}]}])
 assert (comment["id"], comment["type"], comment["platform"]) == ("p_comment_5", "comment", "instagram")
 assert fake_analyzer().analyze_social_media_data([post, comment])[1]["sentiment"] == "Negative"
+
+# Graphics card: the best suitable one is offered, nothing switches without an answer, and a failure goes back to the CPU
+GB = 2**30
+small, slow, good = ({"name": n, "memory": m, "kind": "directml", "index": i} for i, (n, m) in
+                     enumerate([("Small", GB // 8), ("Slow", 8 * GB), ("Good", 4 * GB)]))
+gpu.find_gpus = lambda: sorted([small, slow, good], key=lambda g: -g["memory"])
+gpu._faulty_gpus = lambda: [("Broken", "43")]
+with tempfile.TemporaryDirectory() as folder:
+    def switch_for(speeds):
+        switch = gpu.GpuSwitch(fake_analyzer(), "model", folder)
+        switch._load = lambda g: (lambda inputs: g["name"])
+        switch._test = lambda run: speeds[run(None)]
+        return switch
+
+    switch = switch_for({"Slow": 1.1, "Good": 9})
+    assert switch.status()["ask"] and switch.status()["device"] == "cpu"
+    report = switch.check()
+    assert report["ok"] and report["name"] == "Good"
+    assert "code 43" in report["steps"][0]["text"] and "not clearly faster" in report["steps"][1]["text"]
+    assert switch.analyzer.run_on_gpu is None  # checking is not switching
+    switch.use("gpu")
+    assert switch.status()["device"] == "gpu" and not switch.status()["ask"]
+
+    again = switch_for({"Slow": 1.1, "Good": 9})  # the next start remembers the answer
+    again.restore()
+    assert again.status()["name"] == "Good"
+    def broken(inputs):
+        raise RuntimeError("device removed")
+    again.analyzer.run_on_gpu = broken
+    assert again.analyzer.analyze_social_media_data([post, comment])[1]["sentiment"] == "Negative"
+    assert "stopped working" in again.take_notice() and again.take_notice() is None and again.status()["device"] == "cpu"
+
+    gpu.find_gpus = lambda: [small]  # the card is gone
+    gone = switch_for({})
+    gone.restore()
+    status = gone.status()
+    assert status["device"] == "cpu" and "Good was not found" in status["notice"] and not status["ask"]
+    assert not gone.check()["ok"]
 
 print("All backend checks passed")

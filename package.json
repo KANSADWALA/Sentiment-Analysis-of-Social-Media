@@ -6,7 +6,7 @@
     "scripts": {
         "start": "electron .",
         "build": "npm run build:server && electron-builder",
-        "build:server": "python -m venv .build-venv && .build-venv\\Scripts\\python -m pip install -r requirements.txt pyinstaller && .build-venv\\Scripts\\pyinstaller --noconfirm --clean --distpath build-server --workpath build-server\\work --specpath build-server --name flask_server --collect-data kernels --collect-submodules transformers.models.roberta --collect-submodules transformers.models.xlm_roberta --collect-all sentencepiece --hidden-import google.protobuf.internal.builder --collect-submodules mysql.connector.plugins --collect-submodules mysql.connector.locales flask_server.py"
+        "build:server": "python -m venv .build-venv && .build-venv\\Scripts\\python -m pip install -r requirements.txt pyinstaller onnx onnxruntime-directml && .build-venv\\Scripts\\pyinstaller --noconfirm --clean --distpath build-server --workpath build-server\\work --specpath build-server --name flask_server --collect-data kernels --collect-submodules transformers.models.roberta --collect-submodules transformers.models.xlm_roberta --collect-all sentencepiece --collect-all onnxruntime --collect-submodules onnx --exclude-module datasets --hidden-import google.protobuf.internal.builder --collect-submodules mysql.connector.plugins --collect-submodules mysql.connector.locales flask_server.py"
     },
     "keywords": [
         "sentiment",

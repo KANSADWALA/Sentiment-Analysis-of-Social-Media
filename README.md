@@ -119,6 +119,8 @@ Fill in `DB_PASSWORD` in `.env` and create the database once with `CREATE DATABA
 Without it the app still works, but results are not stored.
 The first start downloads the sentiment model (about 1.1 GB), so the server takes a few minutes to connect.
 
+At the first start the app looks for the best graphics card (NVIDIA, AMD or Intel, with at least 2 GB of its own memory) and tests it with the real model. If it passes, the app asks whether to switch to the GPU or stay on the CPU. The answer is remembered; click the device name at the bottom of the window to change it. If the GPU stops working, the app continues on the CPU.
+
 Quick backend check: `python tests/test_backend.py`
 Quick dashboard check: `node tests/test_dashboard.cjs`
 
