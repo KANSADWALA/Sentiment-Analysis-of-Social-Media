@@ -42,6 +42,7 @@ items = pre.preprocess_social_media_data([
 assert [i["platform"] for i in items] == ["twitter", "twitter", "instagram", "twitter"]
 assert items[2]["hashtags"] == ["sun"] and items[2]["username"] == "amy"
 assert format_mysql_datetime(items[2]["timestamp"]) == "2025-04-23 07:24:18"
+assert format_mysql_datetime(pre.normalize_timestamp("Mon Apr 06 22:19:45 PDT 2009")) == "2009-04-07 05:19:45"
 
 results = fake_analyzer().analyze_social_media_data(items, batch_size=2)
 assert [r["id"] for r in results] == ["1", 2, "c", 4]  # batching keeps the order

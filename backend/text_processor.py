@@ -1,5 +1,6 @@
 import re
 from datetime import datetime, timezone
+from email.utils import parsedate_to_datetime
 from typing import Any, Dict, List, Optional
 
 
@@ -28,13 +29,15 @@ class TextPreprocessor:
         return [tag.lower() for tag in tags if not tag.isdigit()]
 
     def normalize_timestamp(self, value: Any) -> Optional[str]:
-        """Convert Unix or ISO timestamps to one format: ISO, UTC, no offset."""
+        """Convert Unix, ISO or Twitter timestamps to one format: ISO, UTC, no offset."""
         try:
             if isinstance(value, (int, float)):
                 dt = datetime.fromtimestamp(value / 1000 if value > 1e12 else value, timezone.utc)
+            elif value.strip()[:1].isalpha():  # Twitter: 'Mon May 11 03:17:40 UTC 2009'
+                dt = parsedate_to_datetime(value)
             else:
                 dt = datetime.fromisoformat(value.strip().replace('Z', '+00:00'))
-        except (AttributeError, ValueError, OverflowError, OSError):
+        except (AttributeError, TypeError, ValueError, OverflowError, OSError):
             return value if isinstance(value, str) else None
         if dt.tzinfo:
             dt = dt.astimezone(timezone.utc).replace(tzinfo=None)
