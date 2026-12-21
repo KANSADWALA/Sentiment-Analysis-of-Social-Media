@@ -99,13 +99,74 @@ function summary(items) {
 
 // ---- Drawing ----
 
+const shortNumber = n => n >= 10000 ? `${+(n / 1000).toFixed(1)}K` : n.toLocaleString('en', { maximumFractionDigits: n < 10 ? 1 : 0 });
+
+/**
+ * Chart.js plugin that writes the numbers on every graph: on slices, inside stacked bars with
+ * the total at the end, and above other bars. A number that does not fit is left to the tooltip.
+ */
+const valueLabels = {
+    id: 'valueLabels',
+    afterDatasetsDraw(chart) {
+        const { ctx } = chart;
+        const horizontal = chart.options.indexAxis === 'y';
+        const percent = chart.options.plugins.valueLabels?.percent;
+        const isStacked = Object.values(chart.options.scales || {}).some(axis => axis?.stacked);
+        const visible = chart.data.datasets.filter((_, d) => chart.isDatasetVisible(d));
+        const totalAt = i => visible.reduce((sum, dataset) => sum + (dataset.data[i] || 0), 0);
+        const ends = new Map(); // where each stacked bar ends: index -> { x, y, width }
+        const write = (text, x, y, color) => { ctx.fillStyle = color; ctx.fillText(text, x, y); };
+        ctx.save();
+        ctx.font = '11px sans-serif';
+        ctx.textBaseline = 'middle';
+        chart.data.datasets.forEach((dataset, d) => {
+            const meta = chart.getDatasetMeta(d);
+            if (!chart.isDatasetVisible(d)) return;
+            const sum = dataset.data.reduce((a, b) => a + b, 0);
+            meta.data.forEach((element, i) => {
+                const value = dataset.data[i];
+                if (!value) return;
+                const color = Array.isArray(dataset.backgroundColor) ? dataset.backgroundColor[i] : dataset.backgroundColor;
+                const inside = color === COLORS.Neutral ? '#191919' : '#fff';
+                ctx.textAlign = 'center';
+                if (meta.type !== 'bar') {
+                    if (!chart.getDataVisibility(i) || value / sum < 0.04) return;
+                    const { x, y } = element.tooltipPosition(true);
+                    write(`${shortNumber(value)} (${(value / sum * 100).toFixed(1)}%)`, x, y, inside);
+                    return;
+                }
+                const { x, y, base, width, height } = element.getProps(['x', 'y', 'base', 'width', 'height'], true);
+                const text = percent ? `${Math.round(value)}%` : shortNumber(value);
+                const space = ctx.measureText(text).width + 4;
+                if (!isStacked) {
+                    if (space <= width + 7) write(text, x, y - 8, '#444');
+                    return;
+                }
+                ends.set(i, { x, y, width });
+                if (value === totalAt(i) && !percent) return; // the total already says it
+                if (width >= (horizontal ? space : Math.max(space - 2, 16)) && height >= 12) {
+                    write(text, horizontal ? (x + base) / 2 : x, horizontal ? y : (y + base) / 2, inside);
+                }
+            });
+        });
+        if (!percent) {
+            for (const [i, { x, y, width }] of ends) {
+                const text = shortNumber(totalAt(i));
+                ctx.textAlign = horizontal ? 'left' : 'center';
+                if (horizontal || ctx.measureText(text).width <= width + 8) write(text, horizontal ? x + 5 : x, horizontal ? y : y - 8, '#444');
+            }
+        }
+        ctx.restore();
+    }
+};
+
 const bar = { maxBarThickness: 24, borderRadius: 3, borderColor: '#fff', borderWidth: 1 };
 
 function options(title, { horizontal = false, stacked = true, percent = false, x, y, legend = true } = {}) {
     const value = {
         stacked, beginAtZero: true, grid: { color: '#e7e7e7' },
         ticks: { precision: percent || !stacked ? undefined : 0, callback: percent ? v => `${v}%` : undefined },
-        ...(percent && { max: 100 })
+        ...(percent ? { max: 100 } : { grace: '8%' }) // grace: room for the total at the end of a bar
     };
     if (!percent) delete value.ticks.callback;
     const category = { stacked, grid: { display: false }, ticks: { autoSkip: !horizontal } };
@@ -118,7 +179,8 @@ function options(title, { horizontal = false, stacked = true, percent = false, x
         interaction: { mode: 'index', intersect: false, axis: horizontal ? 'y' : 'x' },
         plugins: {
             title: { display: true, text: title, font: { size: 16, weight: 'bold' } },
-            legend: { display: legend, position: 'bottom' }
+            legend: { display: legend, position: 'bottom' },
+            valueLabels: { percent }
         },
         scales: { x: named(horizontal ? value : category, x), y: named(horizontal ? category : value, y) }
     };
@@ -140,7 +202,7 @@ function graphs(items) {
     const averages = engagement(items);
     const shares = stacked(platforms);
     shares.datasets.forEach(d => { d.data = d.data.map((n, i) => n / total(platforms[i][1]) * 100); });
-    const shareOptions = options('Sentiment share by platform', { horizontal: true, percent: true });
+    const shareOptions = options('Sentiment share by platform', { horizontal: true, percent: true, x: 'Share of posts', y: 'Platform' });
     shareOptions.plugins.tooltip = {
         callbacks: {
             label: c => `${c.dataset.label}: ${c.raw.toFixed(1)}% (${platforms[c.dataIndex][1][c.dataset.label]} posts)`
@@ -149,23 +211,23 @@ function graphs(items) {
     const chart = (groups, opts) => groups.length ? { type: 'bar', data: stacked(groups), options: opts } : null;
 
     return [
-        ['time', 'No dates in this data', chart(time.groups, options(`Sentiment per ${time.unit}`, { y: 'Posts' }))],
+        ['time', 'No dates in this data', chart(time.groups, options(`Sentiment per ${time.unit}`, { x: time.unit[0].toUpperCase() + time.unit.slice(1), y: 'Posts' }))],
         ['scores', 'No results', items.length ? chart(scoreSteps(items),
             options('How strong the sentiment is', { x: 'Score, from very negative to very positive', y: 'Posts' })) : null],
         ['platforms', 'No results', platforms.length ? { type: 'bar', data: shares, options: shareOptions } : null],
         ['hours', 'No dates in this data', chart(hours, options('Sentiment by hour of day', { x: 'Hour (UTC)', y: 'Posts' }))],
-        ['hashtags', 'No hashtags in this data', chart(hashtags, options('Sentiment of the top hashtags', { horizontal: true, x: 'Posts' }))],
-        ['words', 'No word appears twice', chart(commonWords, options('Most common words', { horizontal: true, x: 'Posts using the word' }))],
-        ['users', 'No user appears twice', chart(users, options('Most active users', { horizontal: true, x: 'Posts' }))],
+        ['hashtags', 'No hashtags in this data', chart(hashtags, options('Sentiment of the top hashtags', { horizontal: true, x: 'Posts', y: 'Hashtag' }))],
+        ['words', 'No word appears twice', chart(commonWords, options('Most common words', { horizontal: true, x: 'Posts using the word', y: 'Word' }))],
+        ['users', 'No user appears twice', chart(users, options('Most active users', { horizontal: true, x: 'Posts', y: 'User' }))],
         ['engagement', 'No likes, retweets or replies in this data', averages.flat().some(Boolean) ? {
             type: 'bar',
             data: {
                 labels: ['Likes', 'Retweets', 'Replies'],
                 datasets: SENTIMENTS.map((s, i) => ({ label: s, data: averages[i], backgroundColor: COLORS[s], ...bar }))
             },
-            options: options('Average engagement by sentiment', { stacked: false, y: 'Average per post' })
+            options: options('Average engagement by sentiment', { stacked: false, x: 'Type of engagement', y: 'Average per post' })
         } : null]
     ];
 }
 
-module.exports = { graphs, summary, overTime, byHour, scoreSteps, words, countBy, engagement };
+module.exports = { graphs, valueLabels, summary, overTime, byHour, scoreSteps, words, countBy, engagement };
