@@ -31,6 +31,8 @@ class RobertaSentimentAnalyzer:
                 torch.cuda.empty_cache()
                 
             self.model = self.model.to(self.device)
+            if self.device.type == "cuda":
+                self.model.half()  # 16-bit: over twice as fast on a GPU
             self.model.eval()
 
             print(f"Initialized RobertaSentimentAnalyzer using {model_name} on {self.device}")
@@ -50,10 +52,10 @@ class RobertaSentimentAnalyzer:
         """
         inputs = self.tokenizer(texts, return_tensors="pt", truncation=True, max_length=512, padding=True).to(self.device)
         with torch.no_grad():
-            probs = torch.nn.functional.softmax(self.model(**inputs).logits, dim=1).tolist()
+            probs = torch.nn.functional.softmax(self.model(**inputs).logits.float(), dim=1).tolist()
         return [(self.labels[p.index(max(p))], p[2] - p[0], max(p)) for p in probs]
 
-    def analyze_social_media_data(self, data, batch_size=32):
+    def analyze_social_media_data(self, data, batch_size=64):
         predictions = [("Neutral", 0.0, 0.0)] * len(data)  # items without text stay neutral
         # Similar lengths go together so short texts are not padded to the longest one
         order = sorted((i for i, item in enumerate(data) if item["cleaned_text"]),
