@@ -32,6 +32,9 @@
                 <div class="tab" data-tab="dashboard">
                     <i class="fas fa-chart-area"></i> Dashboard
                 </div>
+                <div class="tab" data-tab="connections">
+                    <i class="fas fa-plug"></i> Connections
+                </div>
                 <div class="tab" data-tab="log">
                     <i class="fas fa-clipboard-list"></i> Log
                 </div>
@@ -153,6 +156,9 @@
                                 </button>
                                 <button class="btn btn-secondary" id="btn-import-data">
                                     <i class="fas fa-file-import"></i> Import Data
+                                </button>
+                                <button class="btn btn-secondary" id="btn-open-db-import">
+                                    <i class="fas fa-database"></i> Import from Database
                                 </button>
                                 <button class="btn btn-warning" id="btn-clear-data">
                                     <i class="fas fa-trash-alt"></i> Clear Data
@@ -316,9 +322,57 @@
                         <button class="btn btn-secondary" id="btn-refresh-powerbi">
                             <i class="fas fa-sync-alt"></i> Refresh
                         </button>
+                        <button class="btn btn-primary" id="btn-powerbi-setup" hidden>
+                            <i class="fas fa-plug"></i> Set up Power BI
+                        </button>
                         <p class="placeholder-text" id="powerbi-message"></p>
                         <div id="powerbi-frame"></div>
                     </div>
+                </div>
+
+                <!-- Connections Tab -->
+                <div class="tab-pane" id="connections">
+                    <div class="panel-container">
+                        <div class="panel">
+                            <h2><i class="fas fa-database"></i> Save results to a database</h2>
+                            <p class="connection-note">Every analysis is saved here. The app makes one table, <code>sentiment_analysis</code>, and does not touch your other tables.</p>
+                            <div id="results-db-form"></div>
+                            <button type="button" class="btn btn-secondary" id="btn-save-results"><i class="fas fa-save"></i> Save current results</button>
+                            <p class="connection-status" id="save-status" role="status"></p>
+                        </div>
+                        <div class="panel">
+                            <h2><i class="fas fa-file-import"></i> Import posts from a database</h2>
+                            <p class="connection-note">Read posts from your own table or collection. Your data is only read, never changed.</p>
+                            <div id="import-db-form"></div>
+                            <div id="import-table-area" hidden>
+                                <div class="form-group">
+                                    <label for="import-table">Table or collection</label>
+                                    <select id="import-table"></select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="import-column">Column with the text</label>
+                                    <select id="import-column"></select>
+                                </div>
+                                <div class="form-group">
+                                    <label for="import-limit">Maximum posts (newest first when the table has a key)</label>
+                                    <input type="number" id="import-limit" value="5000" min="1" max="100000">
+                                </div>
+                                <p class="connection-status" id="import-preview" role="status"></p>
+                                <button type="button" class="btn btn-primary" id="btn-import-db"><i class="fas fa-file-import"></i> Import posts</button>
+                            </div>
+                        </div>
+                        <div class="panel">
+                            <h2><i class="fas fa-chart-area"></i> Power BI</h2>
+                            <p class="connection-note">Show your own Power BI report in the Dashboard tab.</p>
+                            <div id="powerbi-fields"></div>
+                            <div class="connection-buttons">
+                                <button type="button" class="btn btn-primary" id="btn-powerbi-connect"><i class="fas fa-plug"></i> Connect</button>
+                                <button type="button" class="btn btn-secondary" id="btn-powerbi-remove" hidden>Remove</button>
+                            </div>
+                            <p class="connection-status" id="powerbi-status" role="status"></p>
+                        </div>
+                    </div>
+                    <p class="connection-note"><i class="fas fa-lock"></i> Passwords and IDs that you enter here are encrypted and saved only on this computer.</p>
                 </div>
 
                 <!-- Log Tab -->
@@ -403,6 +457,7 @@
     
     <!-- Scripts -->
     <script src="./render.js"></script>
+    <script src="./connections.js"></script>
 
 </body>
 </html>

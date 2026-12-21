@@ -4,12 +4,17 @@ const fs = require('fs');
 const path = require('path');
 const Chart = require('chart.js/auto');
 const dashboard = require('./dashboard.cjs');
-const { readPosts } = require('./importer.cjs');
+const { readPosts, toPosts } = require('./importer.cjs');
 Chart.register(dashboard.valueLabels); // numbers on every graph, in both tabs and in the exports
 
 
 // Flask server URL
 const SERVER_URL = process.env.SERVER_URL || 'http://127.0.0.1:5000'; // Default to localhost if not set
+
+/** fetch from the app's own server, with the key that shows the request comes from this app */
+function callServer(route, options = {}) {
+    return fetch(SERVER_URL + route, { ...options, headers: { ...options.headers, 'X-App-Key': process.env.SENTIMENT_APP_KEY } });
+}
 
 // Posts, usernames and imported files are untrusted: escape them before using innerHTML
 function escapeHtml(value) {
@@ -277,8 +282,9 @@ async function loadPowerBIDashboard() {
     const frame = document.getElementById('powerbi-frame');
     const message = document.getElementById('powerbi-message');
     try {
+        document.getElementById('btn-powerbi-setup').hidden = true;
         message.textContent = 'Loading dashboard...';
-        const { embedToken, embedUrl, reportId } = await postJson('/get-powerbi-token', {});
+        const { embedToken, embedUrl, reportId } = await postJson('/get-powerbi-token', appState.powerbi ? { config: appState.powerbi } : {});
         const pbi = require('powerbi-client');
         const service = new pbi.service.Service(
             pbi.factories.hpmFactory, pbi.factories.wpmpFactory, pbi.factories.routerFactory);
@@ -292,8 +298,9 @@ async function loadPowerBIDashboard() {
         });
         message.textContent = '';
     } catch (error) {
-        message.textContent = error.message;
-        logMessage(`Power BI: ${error.message}`, 'warning');
+        message.textContent = appState.serverStatus === 'connected' ? error.message : 'The server is still starting. Try again in a moment.';
+        document.getElementById('btn-powerbi-setup').hidden = false;
+        if (error.code !== 'not_set_up') logMessage(`Power BI: ${message.textContent}`, 'warning');
     }
 }
 
@@ -514,7 +521,7 @@ async function connectToTwitter() {
         logMessage('Verifying Twitter bearer token...', 'info');
         
         // Call the Flask API to verify the Twitter credentials
-        const response = await fetch(`${SERVER_URL}/verify-credentials`, {
+        const response = await callServer('/verify-credentials', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -596,7 +603,7 @@ async function connectToInstagram() {
         logMessage('Verifying Instagram credentials...', 'info');
         
         // Call the Flask API to verify the Instagram credentials
-        const response = await fetch(`${SERVER_URL}/verify-credentials`, {
+        const response = await callServer('/verify-credentials', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -938,7 +945,7 @@ async function fetchTwitterData() {
         });
         
         // Call the Flask API to fetch Twitter data with sanitized inputs
-        const response = await fetch(`${SERVER_URL}/collect`, {
+        const response = await callServer('/collect', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1031,7 +1038,7 @@ async function fetchInstagramData() {
         logMessage(`Starting Instagram data fetch: ${instagramSearchType.value} - ${instagramSearchTerm.value}`, 'info');
         
         // Call the Flask API to fetch Instagram data
-        const response = await fetch(`${SERVER_URL}/collect`, {
+        const response = await callServer('/collect', {
             method: 'POST',
             headers: {
                 'Content-Type': 'application/json',
@@ -1141,6 +1148,31 @@ async function exportRawData() {
     }
 }
 
+/** Put posts in the list of their platform. Returns how many new ones each platform got. */
+function addPosts(posts) {
+    const added = {};
+    for (const platform of new Set(posts.map(post => post.platform))) {
+        const key = { twitter: 'twitterData', instagram: 'instagramData' }[platform] || 'otherData';
+        const count = addNewItems(key, posts.filter(post => post.platform === platform));
+        if (count) added[platform] = count;
+    }
+    return added;
+}
+
+/** After an import from a file or a database: say what was added, open the Analysis tab and start. */
+function showImported(added, skipped, source, extra = '') {
+    updateDataCounts();
+    const summary = Object.entries(added).map(([platform, count]) => `${count} ${platform}`).join(', ');
+    const ignored = skipped ? `. ${skipped} without text were left out` : '';
+    showToast(`Imported ${summary} posts${ignored}.${extra}`, 'success');
+    logMessage(`Data imported from ${source}: ${summary}${ignored}.${extra}`, 'info');
+    updateStatus('Data imported successfully');
+    setProgress(100);
+    document.querySelector('[data-tab="analysis"]').click();
+    setTimeout(runAnalysis, 500);
+    setTimeout(() => setProgress(0), 1000);
+}
+
 async function importData(clearBeforeImport = false) {
     try {
         updateStatus('Importing data...');
@@ -1174,12 +1206,7 @@ async function importData(clearBeforeImport = false) {
             logMessage('Cleared existing data before import', 'info');
         }
 
-        const added = {};
-        for (const platform of new Set(posts.map(post => post.platform))) {
-            const key = { twitter: 'twitterData', instagram: 'instagramData' }[platform] || 'otherData';
-            const count = addNewItems(key, posts.filter(post => post.platform === platform));
-            if (count) added[platform] = count;
-        }
+        const added = addPosts(posts);
 
         // Modified behavior for clarity when no new data is found
         if (!Object.keys(added).length) {
@@ -1200,43 +1227,7 @@ async function importData(clearBeforeImport = false) {
             return;
         }
 
-        updateDataCounts();
-        const summary = Object.entries(added).map(([platform, count]) => `${count} ${platform}`).join(', ');
-        const ignored = skipped ? `. ${skipped} without text were left out` : '';
-        showToast(`Imported ${summary} posts${ignored}`, 'success');
-        logMessage(`Data imported from ${filePath}: ${summary}${ignored}`, 'info');
-        updateStatus('Data imported successfully');
-        setProgress(100);
-        
-        // Enable data actions
-        exportRawDataBtn.disabled = false;
-        clearDataBtn.disabled = false;
-        runAnalysisBtn.disabled = false;
-
-        // Switch to Analyze tab
-        const analyzeTabButton = document.querySelector('[data-tab="analysis"]');
-        if (analyzeTabButton) {
-            analyzeTabButton.click();
-            logMessage('Auto-navigated to analysis tab after import', 'info');
-        } else {
-            console.error('Could not find analysis tab button');
-        }
-
-        // Auto-run COMPLETE analysis (replace all the custom logic below)
-        setTimeout(async () => {
-            updateDataCounts();
-            const total = appState.twitterData.length + appState.instagramData.length + appState.otherData.length;
-            
-            if (total > 0) {
-                console.log('Starting automatic complete analysis after import...');
-                // Simply call the existing runAnalysis function instead of custom logic
-                await runAnalysis();
-                console.log('Automatic analysis completed after import');
-            }
-        }, 500);
-
-        // Reset progress after a delay
-        setTimeout(() => setProgress(0), 1000);
+        showImported(added, skipped, filePath);
     } catch (error) {
         console.error('Import error:', error);
         showToast(`Import failed: ${error.message}`, 'error');
@@ -1329,13 +1320,13 @@ function clearData() {
 // Run sentiment analysis
 // Fix for the runAnalysis function to properly handle data
 async function postJson(route, body) {
-    const response = await fetch(`${SERVER_URL}${route}`, {
+    const response = await callServer(route, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(body)
     });
     const result = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(result.error || `HTTP ${response.status}`);
+    if (!response.ok) throw Object.assign(new Error(result.error || `HTTP ${response.status}`), { code: result.code });
     return result;
 }
 
@@ -1363,13 +1354,11 @@ async function runAnalysis() {
   
     const batchSize = 100;
     const allResults = [];
-    let dbError = null;
 
     for (let i = 0; i < combinedData.length; i += batchSize) {
     const batch = combinedData.slice(i, i + batchSize);
     const result = await postJson('/analyze', { data: batch });
     allResults.push(...result.data);
-    dbError = result.db_error || dbError;
     if (result.device_notice) showDevice({ device: 'cpu', notice: result.device_notice });
 
     const completed = Math.min(i + batch.length, combinedData.length);
@@ -1390,16 +1379,13 @@ async function runAnalysis() {
       updateStatus("Analysis complete.");
       showToast("Analysis completed successfully", "success");
       setResultButtons(true);
-      if (dbError) {
-        showToast(dbError, "warning");
-        logMessage(dbError, "warning");
-      }
   
       progressText.textContent = "Analysis complete.";
       progressBar.style.width = "100%";
       setTimeout(() => {
         progressContainer.style.display = "none";
       }, 3000);
+      await saveResults(allResults);
   
     } catch (error) {
       console.error("Analysis error:", error);
@@ -1791,7 +1777,10 @@ function setProgress(value) {
 async function waitForServer() {
     await checkServerStatus();
     if (appState.serverStatus !== 'connected') setTimeout(waitForServer, 3000);
-    else setUpDevice();
+    else {
+        setUpDevice();
+        setUpConnections();
+    }
 }
 
 // ---- Graphics card (GPU) or processor (CPU). The server does the checks; see backend/gpu.py
@@ -1811,7 +1800,7 @@ function showDevice({ device, name, notice }) {
 }
 
 async function getDevice() {
-    const response = await fetch(`${SERVER_URL}/gpu`);
+    const response = await callServer('/gpu');
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return response.json();
 }
@@ -1881,7 +1870,7 @@ deviceButton.addEventListener('click', () => checkGpu(true));
 async function checkServerStatus() {
     updateServerStatus('checking');
     try {
-        const response = await fetch(`${SERVER_URL}/ping`, {
+        const response = await callServer('/ping', {
             method: 'GET',
             headers: { 'Content-Type': 'application/json' }
         });

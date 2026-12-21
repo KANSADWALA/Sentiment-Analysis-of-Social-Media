@@ -125,7 +125,8 @@ function toPost(item, names, hint) {
     }
     if (typeof post.timestamp === 'string' && /^\d{10}(\d{3})?(\.\d+)?$/.test(post.timestamp)) post.timestamp = Number(post.timestamp);
 
-    const tags = pick(fields, ['hashtags'], Array.isArray)?.value;
+    let tags = pick(fields, ['hashtags'], value => Array.isArray(value) || isText(value))?.value;
+    if (typeof tags === 'string') tags = tags.split(/[\s,;]+/).map(tag => tag.replace(/^#/, '')).filter(Boolean); // this app's own table
     if (tags) post.hashtags = tags.map(t => isObject(t) ? t.text || t.name || t.tag : t).filter(isText);
     const comments = fields.filter(f => COMMENT_LISTS.includes(f.key) && Array.isArray(f.value))
         .flatMap(f => f.value).filter(isObject).map(c => toPost(c, STRONG, post.platform)).filter(Boolean);
@@ -202,10 +203,15 @@ function readPosts(content, fileName = '') {
     let data, names;
     if (/^[[{]/.test(text)) data = parseJson(text);
     else ({ names, items: data } = parseCsv(text));
+    return toPosts(data, { source: fileName, names });
+}
 
+/** Posts from parsed data. source: a file or table name that may tell the platform. textField: the field chosen by the person. */
+function toPosts(data, { source = '', names, textField } = {}) {
     const posts = [];
     const skipped = { count: 0 };
-    collect(data, STRONG, null, posts, skipped);
+    collect(data, textField ? [plain(textField)] : STRONG, null, posts, skipped);
+    if (!posts.length && textField) throw new Error(`"${textField}" has no text in these rows. Choose another column.`);
     if (!posts.length) { skipped.count = 0; collect(data, WEAK, null, posts, skipped); }
     if (!posts.length && isObject(data)) posts.push(...[toPost(data, STRONG, null)].filter(Boolean));
     if (!posts.length) {
@@ -214,7 +220,7 @@ function readPosts(content, fileName = '') {
         throw new Error(`No post text found. Name the field or column with the text "text". ${names ? 'Columns in the first row' : 'Fields found'}: ${found || 'none'}`);
     }
 
-    const fromName = platformIn(fileName);
+    const fromName = platformIn(source);
     const copies = new Map();
     for (const post of posts) {
         if (post.platform === 'other' && fromName) post.platform = fromName;
@@ -227,4 +233,4 @@ function readPosts(content, fileName = '') {
     return { posts, skipped: skipped.count };
 }
 
-module.exports = { readPosts };
+module.exports = { readPosts, toPosts };
