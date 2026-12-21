@@ -16,7 +16,8 @@ import requests
 
 from backend.data_collection import TwitterCollector, InstagramCollector
 from backend.text_processor import TextPreprocessor
-from backend.sentiment_analysis import RobertaSentimentAnalyzer
+from backend.gpu import GpuSwitch
+from backend.sentiment_analysis import MODEL_NAME, RobertaSentimentAnalyzer
 from backend.trend_analysis import TrendAnalyzer
 
 # Import database utility function
@@ -31,7 +32,9 @@ app = Flask(__name__)
 
 # Initialize core components
 preprocessor = TextPreprocessor()
-sentiment_analyzer = RobertaSentimentAnalyzer()
+sentiment_analyzer = RobertaSentimentAnalyzer(device="cpu")  # a GPU is used only after the person agrees
+gpu_switch = GpuSwitch(sentiment_analyzer, MODEL_NAME)
+gpu_switch.restore()
 trend_analyzer = TrendAnalyzer()
 
 @app.route('/', methods=['GET'])
@@ -282,12 +285,37 @@ def analyze_data():
             },
             "sentiment_distribution": distribution,
             "hashtag_analysis": trend_analyzer.analyze_hashtags(results, top_n=10),
-            "db_error": save_analysis_to_mysql(results)
+            "db_error": save_analysis_to_mysql(results),
+            "device_notice": gpu_switch.take_notice()
         })
 
     except Exception as e:
         logger.error(f"Analysis error: {str(e)}", exc_info=True)
         return jsonify({'error': f'Analysis failed: {str(e)}'}), 500
+
+
+@app.route('/gpu', methods=['GET'])
+def gpu_status():
+    return jsonify(gpu_switch.status())
+
+
+@app.route('/gpu/check', methods=['POST'])
+def gpu_check():
+    """Find the best graphics card and test it. Does not switch to it."""
+    return jsonify(gpu_switch.check())
+
+
+@app.route('/gpu/use', methods=['POST'])
+def gpu_use():
+    device = (request.get_json(silent=True) or {}).get('device')
+    if device not in ('cpu', 'gpu'):
+        return jsonify({'error': "'device' must be 'cpu' or 'gpu'"}), 400
+    try:
+        gpu_switch.use(device)
+        return jsonify(gpu_switch.status())
+    except Exception as e:
+        logger.error("Could not switch the device", exc_info=True)
+        return jsonify({'error': str(e)}), 500
 
 
 @app.route('/trends', methods=['POST'])

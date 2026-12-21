@@ -1,10 +1,16 @@
+import logging
+
 from transformers import AutoModelForSequenceClassification, AutoTokenizer
 import torch
+
+MODEL_NAME = "cardiffnlp/twitter-xlm-roberta-base-sentiment"
 
 class RobertaSentimentAnalyzer:
     """Sentiment analyzer for posts in many languages (XLM-RoBERTa trained on tweets)."""
 
-    def __init__(self, model_name="cardiffnlp/twitter-xlm-roberta-base-sentiment", device=None):
+    run_on_gpu = None  # set by gpu.GpuSwitch: tokenized texts -> logits
+
+    def __init__(self, model_name=MODEL_NAME, device=None):
         """Initialize RoBERTa sentiment analyzer."""
         try:
             self.tokenizer = AutoTokenizer.from_pretrained(model_name)
@@ -45,15 +51,28 @@ class RobertaSentimentAnalyzer:
             print(f"Error initializing RoBERTa: {e}")
             raise
     
+    def tokenize(self, texts):
+        return self.tokenizer(texts, return_tensors="pt", truncation=True, max_length=512, padding=True)
+
     def _predict_batch(self, texts):
+        if self.run_on_gpu:
+            try:
+                return self.predict_with(self.run_on_gpu, texts)
+            except Exception:
+                logging.getLogger(__name__).exception("The GPU failed; continuing on the CPU")
+                self.run_on_gpu = None
+        return self.predict_with(None, texts)
+
+    def predict_with(self, run, texts):
         """Return (label, score, confidence) for each text.
 
         score is P(positive) - P(negative), from -1 to 1. confidence is the
         probability of the winning label and says nothing about its direction.
         """
-        inputs = self.tokenizer(texts, return_tensors="pt", truncation=True, max_length=512, padding=True).to(self.device)
+        inputs = self.tokenize(texts)
         with torch.no_grad():
-            probs = torch.nn.functional.softmax(self.model(**inputs).logits.float(), dim=1).tolist()
+            logits = run(inputs) if run else self.model(**inputs.to(self.device)).logits.float()
+        probs = torch.nn.functional.softmax(logits, dim=1).tolist()
         return [(self.labels[p.index(max(p))], p[2] - p[0], max(p)) for p in probs]
 
     def analyze_social_media_data(self, data, batch_size=64):

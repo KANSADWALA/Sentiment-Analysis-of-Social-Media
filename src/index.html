@@ -361,8 +361,20 @@
             </div>
         </div>
         
+        <!-- Graphics card (GPU) or processor (CPU) -->
+        <dialog id="gpu-dialog" class="gpu-dialog" aria-labelledby="gpu-title">
+            <h2 id="gpu-title"></h2>
+            <ul id="gpu-steps"></ul>
+            <p id="gpu-question"></p>
+            <div class="gpu-buttons">
+                <button type="button" class="btn btn-secondary" id="gpu-stay"></button>
+                <button type="button" class="btn btn-primary" id="gpu-switch">Switch to GPU</button>
+            </div>
+        </dialog>
+
         <!-- Status Bar -->
         <div class="status-bar">
+            <button type="button" id="device-button" class="device-button" title="Choose between the graphics card (GPU) and the processor (CPU)" hidden></button>
             <div id="status-message" class="status-message">Ready</div>
             <div class="progress-container">
                 <div class="progress-bar" id="progress-bar"></div>

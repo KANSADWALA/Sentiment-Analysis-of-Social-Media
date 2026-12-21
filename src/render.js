@@ -1370,6 +1370,7 @@ async function runAnalysis() {
     const result = await postJson('/analyze', { data: batch });
     allResults.push(...result.data);
     dbError = result.db_error || dbError;
+    if (result.device_notice) showDevice({ device: 'cpu', notice: result.device_notice });
 
     const completed = Math.min(i + batch.length, combinedData.length);
     const percent = (completed / combinedData.length) * 100;
@@ -1790,7 +1791,91 @@ function setProgress(value) {
 async function waitForServer() {
     await checkServerStatus();
     if (appState.serverStatus !== 'connected') setTimeout(waitForServer, 3000);
+    else setUpDevice();
 }
+
+// ---- Graphics card (GPU) or processor (CPU). The server does the checks; see backend/gpu.py
+
+const deviceButton = document.getElementById('device-button');
+const gpuDialog = document.getElementById('gpu-dialog');
+
+function showDevice({ device, name, notice }) {
+    appState.device = device;
+    deviceButton.hidden = false;
+    deviceButton.disabled = false;
+    deviceButton.textContent = device === 'gpu' ? `Running on GPU: ${name}` : 'Running on CPU';
+    if (notice) {
+        showToast(notice, 'warning');
+        logMessage(notice, 'warning');
+    }
+}
+
+async function getDevice() {
+    const response = await fetch(`${SERVER_URL}/gpu`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return response.json();
+}
+
+// At start: ask once for each graphics card, and only after it passed every check
+async function setUpDevice() {
+    try {
+        const status = await getDevice();
+        showDevice(status);
+        if (status.ask) await checkGpu(false);
+    } catch (error) {
+        logMessage(`Could not check the graphics card: ${error.message}`, 'warning');
+    }
+}
+
+async function checkGpu(askedByPerson) {
+    deviceButton.disabled = true;
+    deviceButton.textContent = 'Checking the graphics card...';
+    try {
+        const report = await postJson('/gpu/check', {});
+        report.steps.forEach(step => logMessage(`Graphics card check: ${step.text}`, step.ok ? 'info' : 'warning'));
+        if (report.ok || askedByPerson) askForDevice(report);
+    } catch (error) {
+        logMessage(`Could not check the graphics card: ${error.message}`, 'error');
+        if (askedByPerson) showToast(`Could not check the graphics card: ${error.message}`, 'error');
+    }
+    try { showDevice(await getDevice()); } catch { deviceButton.disabled = false; }
+}
+
+function askForDevice(report) {
+    const onGpu = appState.device === 'gpu';
+    document.getElementById('gpu-title').textContent = report.ok ? 'Your graphics card can run this app' : 'No suitable graphics card';
+    document.getElementById('gpu-steps').replaceChildren(...report.steps.map(step => {
+        const line = document.createElement('li');
+        line.textContent = `${step.ok ? '✅' : '❌'} ${step.text}`;
+        return line;
+    }));
+    document.getElementById('gpu-question').textContent = !report.ok ? 'The app keeps running on the CPU. Everything works, only large files take longer.'
+        : onGpu ? 'The app is using the GPU now. Do you want to keep it, or go back to the CPU?'
+            : 'Do you want to switch to the GPU, or stay on the CPU? You can change this later at the bottom of the window.';
+    const stay = document.getElementById('gpu-stay');
+    const change = document.getElementById('gpu-switch');
+    stay.textContent = !report.ok ? 'OK' : onGpu ? 'Go back to CPU' : 'Stay on CPU';
+    change.textContent = onGpu ? 'Keep GPU' : 'Switch to GPU';
+    change.hidden = !report.ok;
+    stay.onclick = () => { gpuDialog.close(); if (report.ok) useDevice('cpu'); };
+    change.onclick = () => { gpuDialog.close(); if (!onGpu) useDevice('gpu'); };
+    if (!gpuDialog.open) gpuDialog.showModal(); // Esc closes it without an answer
+}
+
+async function useDevice(device) {
+    try {
+        const status = await postJson('/gpu/use', { device });
+        showDevice(status);
+        const message = status.device === 'gpu' ? `Now running on ${status.name}` : 'Running on the CPU';
+        showToast(message, 'success');
+        logMessage(message, 'info');
+    } catch (error) {
+        showToast(`Could not switch: ${error.message}`, 'error');
+        logMessage(`Could not switch to the ${device.toUpperCase()}: ${error.message}`, 'error');
+    }
+}
+
+deviceButton.addEventListener('click', () => checkGpu(true));
 
 // Check Flask server status
 async function checkServerStatus() {
