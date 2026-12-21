@@ -7,16 +7,11 @@ import fs from 'fs';
 import Store from 'electron-store';
 import { spawn } from 'child_process';
 import { randomUUID } from 'crypto';
-import squirrelStartup from 'electron-squirrel-startup';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
-
-if (squirrelStartup) {
-  app.quit();
-}
 
 const store = new Store({
   projectName: 'SocialMediaSentimentAnalyzer'
