@@ -1,6 +1,6 @@
 // Quick checks of the file import. Run: node tests/test_importer.cjs
 const assert = require('node:assert');
-const { readPosts } = require('../src/importer.cjs');
+const { readPosts, toPosts } = require('../src/importer.cjs');
 const read = (data, name) => readPosts(typeof data === 'string' ? data : JSON.stringify(data), name).posts;
 const one = (item, name) => { const posts = read([item], name); assert.strictEqual(posts.length, 1); return posts[0]; };
 const has = (post, expected) => assert.deepStrictEqual(Object.fromEntries(Object.keys(expected).map(k => [k, post[k]])), expected);
@@ -51,4 +51,10 @@ assert.ok(!JSON.stringify(insta).includes('original') && insta.original.shortCod
 for (const [bad, message] of [['', /empty/], ['[{"a":1}]', /Fields found: a/], ['foo,bar\n1,2', /Columns in the first row: foo, bar/], ['{"a":', /Invalid JSON/], ['[]', /No post text/], ['text\n"open', /never closed/]]) {
     assert.throws(() => readPosts(bad), message);
 }
+
+// Database rows: the table name tells the platform, and the person can choose the text column
+const table = [{ id: 7, note: 'Lovely', body: 'ignored', hashtags: 'sun,#sea' }, { id: 8, note: null }];
+has(toPosts(table, { source: 'youtube_comments', textField: 'note' }).posts[0], { id: 7, text: 'Lovely', platform: 'youtube', hashtags: ['sun', 'sea'] });
+assert.strictEqual(toPosts(table, { textField: 'note' }).skipped, 1);
+assert.throws(() => toPosts([{ id: 1, note: null }], { textField: 'note' }), /no text in these rows/);
 console.log('All import checks passed');

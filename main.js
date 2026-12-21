@@ -1,11 +1,12 @@
 // File: main.js
 
 import pkg from 'electron';
-const { app, BrowserWindow, ipcMain, dialog, shell } = pkg;
+const { app, BrowserWindow, ipcMain, dialog, shell, safeStorage } = pkg;
 import path from 'path';
 import fs from 'fs';
 import Store from 'electron-store';
 import { spawn } from 'child_process';
+import { randomUUID } from 'crypto';
 import squirrelStartup from 'electron-squirrel-startup';
 import { fileURLToPath } from 'url';
 import { dirname } from 'path';
@@ -46,6 +47,9 @@ function createWindow() {
   store.set('outputDirectory', outputDir);
   mainWindow.on('closed', () => { mainWindow = null; });
 }
+
+// Shared with the server and the window through the environment, so that only this app can use the server
+process.env.SENTIMENT_APP_KEY = randomUUID();
 
 // main.js
 function startPythonServer() {
@@ -196,6 +200,29 @@ ipcMain.handle('export-pdf', async (event, { html, defaultPath }) => {
 
 ipcMain.handle('show-message-box', async (event, options) => {
   return await dialog.showMessageBox(mainWindow, options);
+});
+
+// Passwords and IDs, encrypted with the person's Windows account. Only this account on this computer can read them.
+ipcMain.handle('load-secret', (event, name) => {
+  const saved = store.get(`secrets.${name}`);
+  if (!saved) return null;
+  try {
+    return JSON.parse(safeStorage.decryptString(Buffer.from(saved, 'base64')));
+  } catch (error) {
+    console.error(`Saved ${name} settings cannot be read:`, error.message); // copied from another computer or account
+    return null;
+  }
+});
+
+// Returns false when this computer cannot encrypt; then nothing is written
+ipcMain.handle('save-secret', (event, name, value) => {
+  if (value === null) {
+    store.delete(`secrets.${name}`);
+    return true;
+  }
+  if (!safeStorage.isEncryptionAvailable()) return false;
+  store.set(`secrets.${name}`, safeStorage.encryptString(JSON.stringify(value)).toString('base64'));
+  return true;
 });
 
 ipcMain.handle('get-output-directory', async () => {

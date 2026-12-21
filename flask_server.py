@@ -1,7 +1,11 @@
 # Flask_REST_API
 
+import functools
+import hmac
 import os
+import re
 import sys
+import threading
 os.environ['TF_CPP_MIN_LOG_LEVEL'] = '2'  # Suppress TensorFlow warnings
 
 # Electron reads our output through a pipe, where Windows defaults to cp1252
@@ -20,8 +24,7 @@ from backend.gpu import GpuSwitch
 from backend.sentiment_analysis import MODEL_NAME, RobertaSentimentAnalyzer
 from backend.trend_analysis import TrendAnalyzer
 
-# Import database utility function
-from backend.db_utils import save_analysis_to_mysql
+from backend.databases import Connection, DatabaseError, describe, env_settings
 
 # Set up logging
 logging.basicConfig(level=logging.INFO, 
@@ -285,7 +288,6 @@ def analyze_data():
             },
             "sentiment_distribution": distribution,
             "hashtag_analysis": trend_analyzer.analyze_hashtags(results, top_n=10),
-            "db_error": save_analysis_to_mysql(results),
             "device_notice": gpu_switch.take_notice()
         })
 
@@ -340,52 +342,188 @@ def analyze_trends():
         }), 500
 
 
+POWERBI_NAMES = ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET", "WORKSPACE_ID", "REPORT_ID")
+
+
 @app.route('/get-powerbi-token', methods=['POST'])
 def get_powerbi_token():
+    """Sign in with the IDs typed in the app, or else with those in .env."""
     try:
-        names = ("TENANT_ID", "CLIENT_ID", "CLIENT_SECRET", "WORKSPACE_ID", "REPORT_ID")
-        env = {name: os.getenv(name) for name in names}
-        missing = [name for name in names if not env[name]]
+        typed = (request.get_json(silent=True) or {}).get('config')
+        source = typed if isinstance(typed, dict) else os.environ
+        ids = {name: str(source.get(name) or '').strip() for name in POWERBI_NAMES}
+        missing = [name for name in POWERBI_NAMES if not ids[name]]
         if missing:
-            return jsonify({"error": f"Power BI is not set up. Add to .env: {', '.join(missing)}"}), 400
+            return jsonify({"error": "Power BI is not set up yet." if len(missing) == len(POWERBI_NAMES)
+                            else f"Still missing for Power BI: {', '.join(missing)}", "code": "not_set_up"}), 400
+        for name in ("TENANT_ID", "CLIENT_ID", "WORKSPACE_ID", "REPORT_ID"):
+            is_id = re.fullmatch(r'[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}', ids[name])
+            is_domain = name == "TENANT_ID" and re.fullmatch(r'[\w-]+(\.[\w-]+)+', ids[name])
+            if not is_id and not is_domain:
+                return jsonify({"error": f"{name} is not valid. It looks like 12345678-abcd-1234-abcd-1234567890ab."}), 400
 
-        token = requests.post(
-            f"https://login.microsoftonline.com/{env['TENANT_ID']}/oauth2/v2.0/token",
+        answer = requests.post(
+            f"https://login.microsoftonline.com/{ids['TENANT_ID']}/oauth2/v2.0/token",
             data={
                 'grant_type': 'client_credentials',
-                'client_id': env['CLIENT_ID'],
-                'client_secret': env['CLIENT_SECRET'],
+                'client_id': ids['CLIENT_ID'],
+                'client_secret': ids['CLIENT_SECRET'],
                 'scope': 'https://analysis.windows.net/powerbi/api/.default'
-            }, timeout=30).json()
+            }, timeout=30)
+        token = answer.json() if 'json' in answer.headers.get('Content-Type', '') else {}
         if 'access_token' not in token:
-            return jsonify({"error": f"Power BI sign-in failed: {token.get('error_description', token)}"}), 502
+            detail = str(token.get('error_description') or f"HTTP {answer.status_code}").splitlines()[0]
+            hints = {'AADSTS7000215': 'The client secret is wrong. Copy its Value, not its Secret ID.',
+                     'AADSTS7000222': 'The client secret has expired. Create a new one in Azure.',
+                     'AADSTS700016': 'The CLIENT_ID was not found in this tenant.',
+                     'AADSTS90002': 'The TENANT_ID was not found.', 'AADSTS900023': 'The TENANT_ID is not valid.'}
+            hint = next((text for code, text in hints.items() if f'{code}:' in detail), 'Power BI sign-in failed.')
+            return jsonify({"error": f"{hint} (Details: {detail[:300]})"}), 502
 
-        report = (f"https://api.powerbi.com/v1.0/myorg/groups/{env['WORKSPACE_ID']}"
-                  f"/reports/{env['REPORT_ID']}/GenerateToken")
-        embed = requests.post(report, headers={"Authorization": f"Bearer {token['access_token']}"},
-                              json={"accessLevel": "view"}, timeout=30)
+        report = (f"https://api.powerbi.com/v1.0/myorg/groups/{ids['WORKSPACE_ID']}"
+                  f"/reports/{ids['REPORT_ID']}")
+        headers = {"Authorization": f"Bearer {token['access_token']}"}
+        details = requests.get(report, headers=headers, timeout=30)  # its own address, which differs by country
+        embed = requests.post(f"{report}/GenerateToken", headers=headers, json={"accessLevel": "view"}, timeout=30)
         if not embed.ok:
-            return jsonify({"error": f"Power BI refused the report: {embed.status_code} {embed.text}"}), 502
+            hint = {401: 'Power BI did not accept this app. Allow service principals in the Power BI admin settings.',
+                    403: 'This app may not open the report. Add it to the workspace as a member.',
+                    404: 'The report was not found in this workspace. Check WORKSPACE_ID and REPORT_ID.'}.get(
+                embed.status_code, 'Power BI refused the report.')
+            return jsonify({"error": f"{hint} (HTTP {embed.status_code} {embed.text[:200]})"}), 502
 
         return jsonify({
-            "embedUrl": f"https://app.powerbi.com/reportEmbed?reportId={env['REPORT_ID']}&groupId={env['WORKSPACE_ID']}",
+            "embedUrl": (details.json().get('embedUrl') if details.ok else None)
+            or f"https://app.powerbi.com/reportEmbed?reportId={ids['REPORT_ID']}&groupId={ids['WORKSPACE_ID']}",
             "embedToken": embed.json()['token'],
-            "reportId": env['REPORT_ID']
+            "reportId": ids['REPORT_ID']
         })
 
+    except requests.RequestException as e:
+        logger.error("Power BI is not reachable: %s", type(e).__name__)
+        return jsonify({"error": "Power BI could not be reached. Check your internet connection."}), 502
     except Exception as e:
         logger.error("Power BI embed token error", exc_info=True)
-        return {"error": str(e)}, 500
+        return jsonify({"error": str(e)}), 500
 
 
-    
+# ---- The person's own databases: 'results' is where analyses are saved, 'import' is where posts are read from
+
+connections = {'results': None, 'import': None}
+connections_lock = threading.Lock()
+
+
+def database_route(action):
+    """Answer with a clear message when a database step fails."""
+    @functools.wraps(action)
+    def run():
+        body = request.get_json(silent=True)
+        if not isinstance(body, dict):
+            return jsonify({'error': 'A JSON body is needed'}), 400
+        try:
+            return jsonify(action())
+        except DatabaseError as e:
+            logger.warning("Database: %s", e)
+            return jsonify({'error': str(e), 'code': e.code}), 400
+        except Exception as e:
+            logger.error("Database step failed", exc_info=True)
+            return jsonify({'error': f'Unexpected problem: {e}'}), 500
+    return run
+
+
+@app.route('/db/env', methods=['GET'])
+def db_env():
+    """What .env offers. Never the password."""
+    settings = env_settings()
+    return jsonify({'database': describe(settings) if settings else None,
+                    'powerbi': all(os.getenv(name) for name in POWERBI_NAMES)})
+
+
+@app.route('/db/connect', methods=['POST'])
+@database_route
+def db_connect():
+    body = request.get_json()
+    role, settings = body.get('role'), body.get('settings') or {}
+    if role not in connections:
+        raise DatabaseError("'role' must be 'results' or 'import'")
+    if settings.get('type') == 'env':
+        settings = env_settings()
+        if not settings:
+            raise DatabaseError('There is no DB_PASSWORD in the .env file.')
+    elif settings.get('type') == 'results':
+        if not connections['results']:
+            raise DatabaseError('Connect the results database first.')
+        settings = connections['results'].settings
+    new = Connection(settings, read_only=role == 'import', create=bool(body.get('create')) and role == 'results')
+    try:
+        answer = {'description': new.description, 'tables': new.tables() if role == 'import' else None}
+    except DatabaseError:
+        new.close()
+        raise
+    with connections_lock:
+        old, connections[role] = connections[role], new
+    if old:
+        old.close()
+    return answer
+
+
+@app.route('/db/disconnect', methods=['POST'])
+@database_route
+def db_disconnect():
+    role = request.get_json().get('role')
+    with connections_lock:
+        old = connections.get(role)
+        if role in connections:
+            connections[role] = None
+    if old:
+        old.close()
+    return {}
+
+
+@app.route('/db/read', methods=['POST'])
+@database_route
+def db_read():
+    body = request.get_json()
+    if not connections['import']:
+        raise DatabaseError('Connect to a database first.')
+    try:
+        limit = int(body.get('limit') or 1000)
+    except (TypeError, ValueError):
+        raise DatabaseError('The number of posts must be a whole number.') from None
+    rows, columns, more = connections['import'].read(str(body.get('table')), limit)
+    return {'rows': rows, 'columns': columns, 'more': more}
+
+
+@app.route('/db/save', methods=['POST'])
+@database_route
+def db_save():
+    if not connections['results']:
+        raise DatabaseError('No results database is connected.', 'not_connected')
+    data = request.get_json().get('data')
+    if not isinstance(data, list) or not all(isinstance(item, dict) for item in data):
+        raise DatabaseError("'data' must be a list of results")
+    return {'saved': connections['results'].save(data)}
+
+
+@app.before_request
+def only_the_app():
+    # Websites open in a browser can reach 127.0.0.1 too, and must not get to the databases.
+    # The app makes a new key at every start. Without one (server started by hand) only the host is checked.
+    if request.method == 'OPTIONS':
+        return None
+    key = os.getenv('SENTIMENT_APP_KEY')
+    if (request.host.rsplit(':', 1)[0] not in ('127.0.0.1', 'localhost')
+            or key and not hmac.compare_digest(request.headers.get('X-App-Key', '').encode(), key.encode())):
+        return jsonify({'error': 'Not allowed'}), 403
+
+
 @app.after_request
 def after_request(response):
     # Only the desktop app (a file:// page) may call this API, not websites open in a browser
     origin = request.headers.get('Origin')
     if origin in ('null', 'file://'):
         response.headers['Access-Control-Allow-Origin'] = origin
-        response.headers['Access-Control-Allow-Headers'] = 'Content-Type'
+        response.headers['Access-Control-Allow-Headers'] = 'Content-Type, X-App-Key'
     return response
 
 @app.route('/ping', methods=['GET'])

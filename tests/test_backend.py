@@ -1,4 +1,5 @@
 """Quick checks without network, model download or MySQL. Run: python tests/test_backend.py"""
+import os
 import sys
 import tempfile
 from pathlib import Path
@@ -7,7 +8,7 @@ from types import SimpleNamespace
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import torch
-from backend.db_utils import format_mysql_datetime
+from backend.databases import result_row
 from backend import gpu
 from backend.sentiment_analysis import RobertaSentimentAnalyzer
 from backend.text_processor import TextPreprocessor
@@ -43,9 +44,9 @@ items = pre.preprocess_social_media_data([
 ])
 assert [i["platform"] for i in items] == ["twitter", "twitter", "instagram", "twitter"]
 assert items[2]["hashtags"] == ["sun"] and items[2]["username"] == "amy"
-assert format_mysql_datetime(items[2]["timestamp"]) == "2025-04-23 07:24:18"
+assert str(result_row({'timestamp': items[2]["timestamp"]})['timestamp']) == "2025-04-23 07:24:18"
 assert pre.normalize_timestamp("2025-03-04T18:20:00+0000") == "2025-03-04 18:20:00"  # Facebook
-assert format_mysql_datetime(pre.normalize_timestamp("Mon Apr 06 22:19:45 PDT 2009")) == "2009-04-07 05:19:45"
+assert str(result_row({'timestamp': pre.normalize_timestamp("Mon Apr 06 22:19:45 PDT 2009")})['timestamp']) == "2009-04-07 05:19:45"
 
 results = fake_analyzer().analyze_social_media_data(items, batch_size=2)
 assert [r["id"] for r in results] == ["1", 2, "c", 4]  # batching keeps the order
@@ -101,3 +102,20 @@ with tempfile.TemporaryDirectory() as folder:
     assert not gone.check()["ok"]
 
 print("All backend checks passed")
+
+# Only the app may use the server: not a website that points its name here, and not one without the app's key
+import flask_server
+
+
+def status(path, method="GET", **headers):
+    with flask_server.app.test_request_context(path, method=method, headers={k.replace("_", "-"): v for k, v in headers.items()}):
+        return flask_server.app.full_dispatch_request().status_code
+
+
+assert status("/ping") == 200
+assert status("/ping", Host="evil.example:5000") == 403
+os.environ["SENTIMENT_APP_KEY"] = "test-key"
+assert status("/db/connect", "POST", Origin="null") == 403
+assert status("/ping", X_App_Key="test-key") == 200
+del os.environ["SENTIMENT_APP_KEY"]
+print("Server access checks passed")
