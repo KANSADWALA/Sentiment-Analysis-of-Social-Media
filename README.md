@@ -1,19 +1,20 @@
 # 📱 Sentiment Analysis of Social Media
 
 ## 📋 Overview
-A comprehensive desktop application for collecting, analyzing, and visualizing social media data from X(Twitter) and Instagram platforms. 
+A desktop application that finds out how people feel in social media posts. It works with posts from any platform, in many languages.
 
-This application helps users collect social media data, analyze sentiment, process text, detect trends, and create beautiful visualizations. The tool provides valuable insights for marketers, researchers, and social media analysts.
+Add posts from a file, a database, X (Twitter) or Instagram, and the app shows whether they are positive, neutral or negative, with graphs, hashtags and reports. It is made for marketers, researchers, and social media analysts.
 
 ## 📝 Research paper
 
 <ul>
-<li><a href="https://drive.google.com/file/d/11CeS6iAjR17O_SKafywrk13qGHYopw_3/view?usp=sharing">Research_Paper</a></li>
+<li><a href="https://drive.google.com/file/d/11CeS6iAjR17O_SKafywrk13qGHYopw_3/view?usp=sharing">Research_Paper</a>
 <ul>
 <Li><strong>Authors:</strong> Shubham Kansadwala, Raj Solanki, Nairutya Taklikar, Romish Yadav, Prof. Swati Uparkar</Li>
 <Li><strong>Publication:</strong> International Journal of Scientific Research and Engineering Development 
 [IJSRED__Volume-8__S.No.422]</Li>
 </ul>
+</li>
 </ul>
 
 <!--<ol>
@@ -38,11 +39,13 @@ This application helps users collect social media data, analyze sentiment, proce
 ## 🌟 Features
 
 <ul>
-  <li><strong>Multi-platform Social Media Data Collection: </strong>Gather posts from X(Twitter), Instagram using APIs, or import a JSON or CSV export from any platform (Facebook, YouTube, Reddit, TikTok, LinkedIn and others). The text, user, date and likes are found by their field names; if no text is found, name that column <code>text</code>.</li>
+  <li><strong>Multi-platform Social Media Data Collection: </strong>Search X (Twitter) and Instagram live, import a JSON or CSV export from any platform (Facebook, YouTube, Reddit, TikTok, LinkedIn and others), or read posts from your own database. The text, user, date and likes are found by their field names; if no text is found, name that column <code>text</code>.</li>
   <li><strong>Text Processing & Cleaning: </strong>Remove noise, extract hashtags, and normalize social media text.</li>
-  <li><strong>Advanced Sentiment Analysis: </strong>Using an XLM-RoBERTa transformer model trained on tweets. It was tested in English, Spanish, French, German, Italian, Portuguese, Hindi and Arabic.</li>
+  <li><strong>Advanced Sentiment Analysis: </strong>Using an XLM-RoBERTa transformer model trained on tweets. On 8,967 hand-labelled tweets in English, Spanish, French, German, Italian, Portuguese, Hindi and Arabic it is right for 66.7%.</li>
+  <li><strong>GPU support: </strong>Finds and tests the graphics card, then asks before using it.</li>
+  <li><strong>Your own database: </strong>Saves results to MySQL, MariaDB, PostgreSQL, SQL Server, SQLite or MongoDB.</li>
   <li><strong>Trend Analysis: </strong>Track hashtag popularity, sentiment distribution, and engagement metrics.</li>
-  <li><strong>Dynamic Visualizations: </strong>Sentiment Charts & Hashtag Charts using Chart.js.
+  <li><strong>Dynamic Visualizations: </strong>11 graphs using Chart.js: sentiment over time, by platform, hour, hashtag, word and user, and more. Save them as a PDF report or as images.
       <ul>
       <li>Integration with Power BI for professional, interactive dashboards.</li>
       </ul>
@@ -55,11 +58,11 @@ This application helps users collect social media data, analyze sentiment, proce
 ### 💻 Frontend (User Interface)
 
 <ul>
-<li><strong>HTML/CSS: </strong>For building the structure and styling of the application UI (tabs, panels, buttons).</li>
+<li><strong>HTML/CSS: </strong>For building the structure and styling of the application UI (steps, forms, buttons).</li>
 
 <li><strong>JavaScript (Vanilla JS + Chart.js): </strong>For interactivity, DOM manipulation, event handling, and drawing dynamic charts.</li>
 
-<li><strong>Electron.js: </strong>To package everything into a Desktop Application (cross-platform: Windows, Mac, Linux).</li>
+<li><strong>Electron.js: </strong>To package everything into a desktop application for Windows.</li>
 </ul>
 
 
@@ -79,13 +82,13 @@ This application helps users collect social media data, analyze sentiment, proce
 
 <ul>
 
-<li><strong>Tweepy + X Internal API: </strong>To collect Tweets from X(Twitter) based on username.</li>
+<li><strong>Tweepy + X API: </strong>To collect tweets from X (Twitter) by hashtag or username.</li>
 
 <li><strong>Instaloader + Instagram Internal API: </strong>For collecting Instagram posts based on hashtags or post URLs.</li>
 
 <li><strong>Hugging Face Transformers: </strong>To use XLM-RoBERTa-based sentiment analysis models for text classification.</li>
 
-<li><strong>Pandas: </strong>For easy handling of social media data in DataFrames.</li>
+<li><strong>Pandas: </strong>For counting hashtags and their likes, retweets and replies.</li>
 
 </ul>
 
@@ -94,7 +97,7 @@ This application helps users collect social media data, analyze sentiment, proce
 
 <ul>
 
-<li><strong>Electron-Store: </strong>To store small settings/configurations locally on the user's machine (like export folder path).</li>
+<li><strong>Electron-Store: </strong>To store settings on the user's computer, such as the export folder and the encrypted database and Power BI logins.</li>
 
 <li><strong>Node.js (indirectly via Electron): </strong>For managing desktop app behaviors like opening file dialogs, starting the backend server.</li>
 
@@ -136,7 +139,18 @@ At the first start the app looks for the best graphics card (NVIDIA, AMD or Inte
 
 Quick backend check: `python tests/test_backend.py`
 Quick database check: `python tests/test_databases.py`
-Quick dashboard check: `node tests/test_dashboard.cjs`
+Quick graph check: `node tests/test_dashboard.cjs`
+Quick import check: `node tests/test_importer.cjs`
+
+### Where things are
+
+| Folder or file | What it does |
+|---|---|
+| `main.js` | Starts the window and the Python server |
+| `src/` | The app's pages: `render.js` (steps, results), `connections.js` (databases, Power BI), `dashboard.cjs` (graphs), `importer.cjs` (reading files) |
+| `flask_server.py` | The local server that the app talks to |
+| `backend/` | Sentiment model, GPU check, databases, X and Instagram, hashtags |
+| `tests/` | Checks for all of the above |
 
 To build the Windows installer, run `npm run build`; the result is in `dist`. It includes Python, so other PCs
 do not need it installed. The installed app reads `.env` from `Documents\SocialMediaSentimentAnalyzer`.
