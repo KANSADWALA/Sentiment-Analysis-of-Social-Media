@@ -1,4 +1,4 @@
-// The Connections tab: where results are saved, importing posts from a database, and Power BI.
+// Databases and Power BI: importing posts (Add posts tab), saving results and the report's IDs (Settings tab).
 // Loaded after render.js and uses its helpers. The database work is done by the server, see backend/databases.py
 
 const DB_TYPES = {
@@ -50,7 +50,7 @@ async function remember(name, value) {
 /** One database form. role: 'results' or 'import'. extra: more choices for the type list. */
 function createDbForm(role, extra) {
     const root = byId(`${role}-db-form`);
-    const options = { ...extra, ...Object.fromEntries(Object.entries(DB_TYPES).map(([type, t]) => [type, t.name])) };
+    const options = { ...Object.fromEntries(Object.entries(DB_TYPES).map(([type, t]) => [type, t.name])), ...extra };
     root.innerHTML = `
         <div class="form-group">
             <label for="${role}-type">Database type</label>
@@ -163,9 +163,9 @@ async function saveResults(items = appState.analysisResults) {
     const form = dbForms.results;
     const wanted = form?.saved && form.saved.type !== 'none';
     if (!form?.connected && !(wanted && await form.connect(form.saved))) {
-        logMessage('The results were not saved to a database, because none is connected. See the Connections tab.', wanted ? 'warning' : 'info');
-        setNote(byId('save-status'), 'Not saved: no database is connected.', 'error');
-        if (wanted) showToast('The results were not saved: no connection to the database. See the Connections tab.', 'warning');
+        logMessage('The results were not saved to a database, because none is connected. See Settings.', wanted ? 'warning' : 'info');
+        if (wanted) setNote(byId('save-status'), 'Not saved: the database could not be connected. See Settings.', 'error');
+        else setNote(byId('save-status'), 'Not saved to a database. This is optional: you can set one up in Settings.');
         return;
     }
     const size = 500;
@@ -181,9 +181,9 @@ async function saveResults(items = appState.analysisResults) {
         logMessage(`Saved ${items.length} results to the database`, 'info');
     } catch (error) {
         const message = `Saved ${done} of ${items.length} results. ${error.message}`;
-        setNote(status, `${message} Press "Save current results" to try again. Nothing is saved twice.`, 'error');
+        setNote(status, `${message} Press "Save to database" to try again. Nothing is saved twice.`, 'error');
         logMessage(message, 'error');
-        showToast('Not all results were saved. See the Connections tab.', 'warning');
+        showToast('Not all results were saved to the database', 'warning');
     } finally {
         byId('btn-save-results').disabled = false;
     }
@@ -269,7 +269,7 @@ async function connectPowerBI() {
         await postJson('/get-powerbi-token', { config: settings });
         fillPowerBI(settings);
         await remember('powerbi', settings);
-        setNote(status, 'Connected. Your report is in the Dashboard tab.', 'success');
+        setNote(status, 'Connected. Your report is in Results, under Power BI.', 'success');
         logMessage('Power BI: connected', 'info');
     } catch (error) {
         setNote(status, error.message, 'error');
@@ -278,10 +278,6 @@ async function connectPowerBI() {
 }
 
 // ---- Start
-
-function openTab(name) {
-    document.querySelector(`[data-tab="${name}"]`).click();
-}
 
 /** Called once, when the server answers. */
 async function setUpConnections() {
@@ -295,7 +291,7 @@ async function setUpConnections() {
             if (!await results.connect(settings)) return;
             results.fill(settings);
             await remember('results', settings);
-            if (appState.analysisResults?.length) setNote(byId('save-status'), 'Press "Save current results" to save the analysis you see now.');
+            if (appState.analysisResults?.length) await saveResults();
         }));
         byId('results-disconnect').addEventListener('click', async () => {
             await postJson('/db/disconnect', { role: 'results' }).catch(() => {});
@@ -328,7 +324,7 @@ async function setUpConnections() {
         if (!saved || saved.type === 'none') {
             setNote(byId('results-status'), 'Not connected. Results are not saved to a database.');
         } else if (!await results.connect(saved)) {
-            showToast('The results database could not be connected. See the Connections tab.', 'warning');
+            showToast('The results database could not be connected. See Settings.', 'warning');
         }
     } catch (error) {
         logMessage(`Could not set up the database connections: ${error.message}`, 'error');
@@ -348,9 +344,13 @@ byId('btn-powerbi-remove').addEventListener('click', async () => {
     byId('powerbi-frame').replaceChildren();
     setNote(byId('powerbi-status'), 'Removed from this computer');
 });
-byId('btn-powerbi-setup').addEventListener('click', () => { openTab('connections'); byId('powerbi-TENANT_ID').focus(); });
-byId('btn-open-db-import').addEventListener('click', () => { openTab('connections'); byId('import-db-form').scrollIntoView({ behavior: 'smooth' }); });
-byId('btn-save-results').addEventListener('click', () => saveResults());
+byId('btn-powerbi-setup').addEventListener('click', () => { openTab('settings'); byId('powerbi-TENANT_ID').focus(); });
+byId('btn-save-results').addEventListener('click', () => {
+    const { connected, saved } = dbForms.results || {};
+    if (connected || (saved && saved.type !== 'none')) return saveResults();
+    openTab('settings');
+    showToast('Connect a database first. The results are then saved by themselves.', 'info');
+});
 byId('import-table').addEventListener('change', () => previewTable());
 byId('import-column').addEventListener('change', () => previewTable(true));
 byId('btn-import-db').addEventListener('click', event => busy(event.currentTarget, 'Importing...', importFromDatabase));
