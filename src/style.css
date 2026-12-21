@@ -418,7 +418,7 @@ input[type="checkbox"] {
 
 .chart-container {
     position: relative;
-    height: 300px;
+    height: 400px;
     margin-bottom: var(--spacing-md);
     display: flex;
     align-items: center;

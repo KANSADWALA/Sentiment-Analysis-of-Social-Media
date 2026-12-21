@@ -4,6 +4,7 @@ const fs = require('fs');
 const path = require('path');
 const Chart = require('chart.js/auto');
 const dashboard = require('./dashboard.cjs');
+Chart.register(dashboard.valueLabels); // numbers on every graph, in both tabs and in the exports
 
 
 // Flask server URL
@@ -1611,6 +1612,7 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
             },
             options: {
                 responsive: true,
+                maintainAspectRatio: false,
                 plugins: {
                     title: {
                         display: true,
@@ -1630,11 +1632,14 @@ function renderVisualizationGraphs(sentimentData, hashtagData) {
                 },
                 scales: {
                     x: {
+                        title: { display: true, text: 'Hashtag' },
                         ticks: { maxRotation: 45, minRotation: 30 },
                         grid: { display: false }
                     },
                     y: {
+                        title: { display: true, text: 'Mentions / average per post' },
                         beginAtZero: true,
+                        grace: '8%',
                         grid: { color: "#ddd" }
                     }
                 },
