@@ -49,13 +49,11 @@ function createWindow() {
 
 // main.js
 function startPythonServer() {
-  // The installed app carries its own Python server; in development use .venv, or python from PATH
+  // The installed app carries its own Python server; in development use the active environment
   const exe = process.platform === 'win32' ? '.exe' : '';
-  const venvPython = path.join(__dirname, '.venv', exe ? 'Scripts/python.exe' : 'bin/python');
   const [command, args, cwd] = app.isPackaged
     ? [path.join(process.resourcesPath, 'server', `flask_server${exe}`), [], store.get('outputDirectory')]
-    : [fs.existsSync(venvPython) ? venvPython : (exe ? 'python' : 'python3'),
-       [path.join(__dirname, 'flask_server.py')], __dirname];
+    : [exe ? 'python' : 'python3', [path.join(__dirname, 'flask_server.py')], __dirname];
 
   // No shell: kill() would stop only the shell and leave Python holding port 5000.
   // The server reads .env from cwd.
